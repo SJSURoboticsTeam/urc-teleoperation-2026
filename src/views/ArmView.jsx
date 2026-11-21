@@ -289,13 +289,28 @@ export default function ArmView() {
     if (
       controlsLocked ||
       !serverConnected ||
-      servercanState.arm.state === "idle" ||
-      txon
+      servercanState.arm.state === "idle" 
     ) {
       return;
     }
 
-    robotsocket.emit("armHoming");
+    const wasAutoTx = txon;
+      if (wasAutoTx) settxon(false);
+
+      robotsocket.emit("armHoming", (result) => {
+        if (result !== "OK") {
+          if (wasAutoTx) settxon(true);
+          return;
+        }
+
+        if (wasAutoTx) {
+          const defaults = { ...ARM_DEFAULTS };
+          armCommandsRef.current = defaults;
+          prevArmCommandsRef.current = defaults;
+          prevDisplayCommandsRef.current = defaults;
+          setArmCommands(defaults);
+        }
+      });
   };
 
   // When sliders are used, update armCommands state.
@@ -375,14 +390,15 @@ export default function ArmView() {
 
         {controlsLocked && (
           <Typography
-            sx={{
-              textAlign: "center",
-              mb: 2,
-              fontWeight: 700,
-            }}
+            sx={{ 
+              textAlign: "center", 
+              mb: 2, 
+              fontWeight: 700 }}
             color="error"
           >
-            Arm controls are disabled while autonomy or Soft Stop is active.
+            {homingActive
+              ? "Arm is currently homing. Controls are locked until homing finishes."
+              : "Arm controls are disabled while autonomy or Soft Stop is active."}
           </Typography>
         )}
 
@@ -499,27 +515,29 @@ export default function ArmView() {
           />
 
           {!txon && (
-            <>
-              <Button
-                variant="contained"
-                onClick={handleManualUpdate}
-                disabled={controlsLocked || !serverConnected}
-              >
-                MANUAL TX
-              </Button>
-              <Button
-                variant="contained"
-                onClick={handleHoming}
-                disabled={
-                  controlsLocked ||
-                  !serverConnected ||
-                  servercanState.arm.state === "idle"
-                }
-              >
-                Homing
-              </Button>
-            </>
+            <Button
+              variant="contained"
+              onClick={handleManualUpdate}
+              disabled={controlsLocked || !serverConnected}
+            >
+              MANUAL TX
+            </Button>
           )}
+
+          <Button
+            variant="contained"
+            loading={homingActive}
+            loadingPosition="start"
+            onClick={handleHoming}
+            disabled={
+              controlsLocked ||
+              !serverConnected ||
+              servercanState.arm.state === "idle"
+            }
+          >
+            {homingActive ? "HOMING..." : "HOMING"}
+          </Button>
+        </Box>
 
           <Box
             sx={{
@@ -543,7 +561,6 @@ export default function ArmView() {
             </Typography>
           </Box>
         </Box>
-      </Box>
       <Box
         sx={{
           display: "flex",
@@ -625,25 +642,25 @@ export default function ArmView() {
             <Typography variant="body2" sx={{ mb: 0.5 }}>
               WRIST ROLL
             </Typography>
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 300 200"
-            role="img"
-            aria-label={`Front view of clamp at ${round2(visualCommands.roll)} degrees wrist roll`}
-            style={{ width: "100%", maxWidth: 150, height: "auto" }}
-          >
-          <circle cx="125" cy="100" r="58" fill="#80cdd6" stroke="#4aa3ae" strokeWidth="2" />
-          <g transform={`rotate(${rollRotation} 125 100)`} strokeLinecap="round">
-            <line x1="125" y1="50" x2="125" y2="80" stroke="#4aa3ae" strokeWidth="30" />
-            <line x1="125" y1="50" x2="125" y2="80" stroke="#80cdd6" strokeWidth="26" />
-            <line x1="125" y1="120" x2="125" y2="150" stroke="#4aa3ae" strokeWidth="30" />
-            <line x1="125" y1="120" x2="125" y2="150" stroke="#80cdd6" strokeWidth="26" />
-            <line x1="125" y1="100" x2="225" y2="100" stroke="#4aa3ae" strokeWidth="2" />
-          </g>
-          </svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 300 200"
+              role="img"
+              aria-label={`Front view of clamp at ${round2(visualCommands.roll)} degrees wrist roll`}
+              style={{ width: "100%", maxWidth: 150, height: "auto" }}
+            >
+            <circle cx="125" cy="100" r="58" fill="#80cdd6" stroke="#4aa3ae" strokeWidth="2" />
+            <g transform={`rotate(${rollRotation} 125 100)`} strokeLinecap="round">
+              <line x1="125" y1="50" x2="125" y2="80" stroke="#4aa3ae" strokeWidth="30" />
+              <line x1="125" y1="50" x2="125" y2="80" stroke="#80cdd6" strokeWidth="26" />
+              <line x1="125" y1="120" x2="125" y2="150" stroke="#4aa3ae" strokeWidth="30" />
+              <line x1="125" y1="120" x2="125" y2="150" stroke="#80cdd6" strokeWidth="26" />
+              <line x1="125" y1="100" x2="225" y2="100" stroke="#4aa3ae" strokeWidth="2" />
+            </g>
+            </svg>
+          </Box>
         </Box>
       </Box>
-    </Box>
     </Box>
   );
 }
