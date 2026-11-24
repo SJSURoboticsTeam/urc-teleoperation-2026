@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { useSnackbar } from "notistack";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Button, Box, Typography, Switch, FormControlLabel, Checkbox, Dialog, DialogTitle, DialogContent, DialogActions } from "@mui/material";
+import { Button, Box, Typography, Switch, FormControlLabel, Checkbox, Dialog, DialogTitle, DialogContent, DialogActions, TextField, MenuItem } from "@mui/material";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import ScienceIcon from "@mui/icons-material/Science";
 import SmartToyIcon from "@mui/icons-material/SmartToy";
@@ -55,12 +55,39 @@ const TERRAIN_DEM = {
   attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank">Terrain: Mapzen/AWS</a>',
 };
 
-// Adds DEM sources and a hidden hillshade layer. Sources only fetch tiles once terrain or
-// a visible layer uses them, so nothing is downloaded while the toggle is off.
-function addTerrainLayers(map) {
+// Aerial imagery. Online it uses USGS National Map orthoimagery (public domain, US only,
+// cached to z16 and overzoomed beyond); in prod it comes from the local tileserver's
+// "satellite" dataset so it can be downloaded ahead of time for the air-gapped rover.
+const SATELLITE_SOURCE = "satellite-imagery";
+const SATELLITE_LAYER = "satellite-imagery";
+const SATELLITE_RASTER = {
+  type: "raster",
+  tiles: [
+    import.meta.env.MODE === "prod"
+      ? "http://192.168.1.2:8080/data/satellite/{z}/{x}/{y}.jpg"
+      : "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+  ],
+  tileSize: 256,
+  maxzoom: 16,
+  attribution: '<a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank">Imagery: USGS The National Map</a>',
+};
+
+// Options for the "Map View" dropdown: base layer plus whether 3D terrain is on
+const MAP_VIEWS = {
+  streets: { label: "Streets", satellite: false, terrain: false },
+  "streets-3d": { label: "Streets + 3D", satellite: false, terrain: true },
+  satellite: { label: "Satellite", satellite: true, terrain: false },
+  "satellite-3d": { label: "Satellite + 3D", satellite: true, terrain: true },
+};
+const DEFAULT_MAP_VIEW = "streets";
+
+// Adds DEM, imagery, and their hidden layers. Sources only fetch tiles once terrain or a
+// visible layer uses them, so nothing extra is downloaded in the default Streets view.
+function addMapViewLayers(map) {
   map.addSource(TERRAIN_SOURCE, TERRAIN_DEM);
   map.addSource(HILLSHADE_SOURCE, TERRAIN_DEM);
-  // Draw hillshade under the first label layer so text stays readable
+  map.addSource(SATELLITE_SOURCE, SATELLITE_RASTER);
+  // Draw both under the first label layer so place/street names stay on top
   const firstSymbolLayer = map.getStyle().layers?.find((layer) => layer.type === "symbol")?.id;
   map.addLayer({
     id: HILLSHADE_LAYER,
@@ -69,14 +96,28 @@ function addTerrainLayers(map) {
     layout: { visibility: "none" },
     paint: { "hillshade-shadow-color": "#473B24", "hillshade-exaggeration": 0.4 },
   }, firstSymbolLayer);
+  map.addLayer({
+    id: SATELLITE_LAYER,
+    type: "raster",
+    source: SATELLITE_SOURCE,
+    layout: { visibility: "none" },
+  }, firstSymbolLayer);
 }
 
-function applyTerrain(map, enabled) {
-  if (!map?.getSource(TERRAIN_SOURCE)) return; // sources are added once the style loads
-  map.setTerrain(enabled ? { source: TERRAIN_SOURCE, exaggeration: TERRAIN_EXAGGERATION } : null);
-  if (map.getLayer(HILLSHADE_LAYER)) {
-    map.setLayoutProperty(HILLSHADE_LAYER, "visibility", enabled ? "visible" : "none");
+function setLayerVisible(map, layerId, visible) {
+  if (map.getLayer(layerId)) {
+    map.setLayoutProperty(layerId, "visibility", visible ? "visible" : "none");
   }
+}
+
+function applyMapView(map, viewKey) {
+  if (!map?.getSource(TERRAIN_SOURCE)) return; // sources are added once the style loads
+  const view = MAP_VIEWS[viewKey] ?? MAP_VIEWS[DEFAULT_MAP_VIEW];
+  map.setTerrain(view.terrain ? { source: TERRAIN_SOURCE, exaggeration: TERRAIN_EXAGGERATION } : null);
+  setLayerVisible(map, SATELLITE_LAYER, view.satellite);
+  // Imagery already shows real shading, and gray extruded buildings would cover it
+  setLayerVisible(map, HILLSHADE_LAYER, view.terrain && !view.satellite);
+  setLayerVisible(map, "3d-buildings", !view.satellite);
 }
 
 function TrailControlUI({ points, ready, recording, hasUnsavedTrail, onStart, onStop, onClear, importedTrail, onClearImport, mapData, locationsLocked, onImportMap, onClearMap }) {
@@ -339,7 +380,7 @@ function isWebglSupported() {
   }
 }
 
-function LockOnControlUI({ isLockedOn, isCentered, isTerrainOn, onToggleLock, onToggleCenter, onToggleTerrain }) {
+function LockOnControlUI({ isLockedOn, isCentered, mapView, onToggleLock, onToggleCenter, onChangeMapView }) {
   return (
     <Box
       sx={{
@@ -378,31 +419,31 @@ function LockOnControlUI({ isLockedOn, isCentered, isTerrainOn, onToggleLock, on
         }
         label={<Typography variant="body2">Include Base</Typography>}
       />
-      <FormControlLabel
-        control={
-          <Switch
-            checked={isTerrainOn}
-            onChange={onToggleTerrain}
-            sx={{
-              "& .MuiSwitch-thumb": { bgcolor: isTerrainOn ? "#0a890e" : "#890707" },
-              "& .MuiSwitch-track": { bgcolor: isTerrainOn ? "#0a890e" : "#890707" },
-            }}
-          />
-        }
-        label={<Typography variant="body2">3D Terrain</Typography>}
-      />
+      <TextField
+        select
+        fullWidth
+        size="small"
+        label="Map View"
+        value={mapView}
+        onChange={(event) => onChangeMapView(event.target.value)}
+        sx={{ mt: 1 }}
+      >
+        {Object.entries(MAP_VIEWS).map(([key, view]) => (
+          <MenuItem key={key} value={key}>{view.label}</MenuItem>
+        ))}
+      </TextField>
     </Box>
   );
 }
 
 class LockOnControl {
-  constructor(onToggleLock, onToggleCenter, onToggleTerrain) {
+  constructor(onToggleLock, onToggleCenter, onChangeMapView) {
     this._isLockedOn = null;
     this._isCentered = null;
-    this._isTerrainOn = null;
+    this._mapView = null;
     this._onToggleLock = onToggleLock;
     this._onToggleCenter = onToggleCenter;
-    this._onToggleTerrain = onToggleTerrain;
+    this._onChangeMapView = onChangeMapView;
     this._root = null;
   }
   onAdd(map) {
@@ -410,24 +451,24 @@ class LockOnControl {
     this._container = document.createElement("div");
     this._container.className = "maplibregl-ctrl my-custom-control";
     this._root = ReactDOM.createRoot(this._container);
-    this.update(true, false, false);
+    this.update(true, false, DEFAULT_MAP_VIEW);
     return this._container;
   }
-  update(isLockedOn, isCentered, isTerrainOn) {
+  update(isLockedOn, isCentered, mapView) {
     if(!this._root) {
       return;
     }
     this._isLockedOn = isLockedOn;
     this._isCentered = isCentered;
-    this._isTerrainOn = isTerrainOn;
+    this._mapView = mapView;
     this._root.render(
       <LockOnControlUI
         isLockedOn = {isLockedOn}
         isCentered = {isCentered}
-        isTerrainOn = {isTerrainOn}
+        mapView = {mapView}
         onToggleLock = {this._onToggleLock}
         onToggleCenter = {this._onToggleCenter}
-        onToggleTerrain = {this._onToggleTerrain}
+        onChangeMapView = {this._onChangeMapView}
       />
     );
   }
@@ -734,9 +775,9 @@ export default function Map() {
   const [isCentered, setIsCentered] = useState(false);
   const [webglSupported, setWebglSupported] = useState(null);
   const [importedTrail, setImportedTrail] = useState(null);
-  const [terrainEnabled, setTerrainEnabled] = useState(false);
-  const terrainEnabledRef = useRef(terrainEnabled);
-  terrainEnabledRef.current = terrainEnabled;
+  const [mapView, setMapView] = useState(DEFAULT_MAP_VIEW);
+  const mapViewRef = useRef(mapView);
+  mapViewRef.current = mapView;
 
   const clearImportedTrail = useCallback(() => setImportedTrail(null), []);
 
@@ -961,7 +1002,7 @@ export default function Map() {
     const lockOnControl = new LockOnControl(() =>
       setIsLockedOn((prev) => !prev),
       ()  => setIsCentered((prev) => !prev),
-      () => setTerrainEnabled((prev) => !prev)
+      setMapView
     );
     const coordControl = new CoordControl("#ff0000");
     const coordControl2 = new CoordControl("#0077ff");
@@ -1049,12 +1090,12 @@ export default function Map() {
         }
       }
 
-      // Added before the trail/accuracy layers so those draw on top of the hillshade
+      // Added before the trail/accuracy layers so those draw on top of hillshade/imagery
       try {
-        addTerrainLayers(map);
-        applyTerrain(map, terrainEnabledRef.current);
+        addMapViewLayers(map);
+        applyMapView(map, mapViewRef.current);
       } catch (e) {
-        console.warn("Could not add terrain layers:", e);
+        console.warn("Could not add terrain/satellite layers:", e);
       }
 
       // Add the GPS trail source and layer to the map
@@ -1334,14 +1375,14 @@ export default function Map() {
     }
 
     if(controlRef.current) {
-      controlRef.current.update(isLockedOn, isCentered, terrainEnabledRef.current);
+      controlRef.current.update(isLockedOn, isCentered, mapViewRef.current);
     }
   }, [robotCoordinates, baseCoordinates, isLockedOn, isCentered]);
 
   useEffect(() => {
-    applyTerrain(mapRef.current, terrainEnabled);
-    controlRef.current?.update(isLockedOn, isCentered, terrainEnabled);
-  }, [terrainEnabled, isLockedOn, isCentered]);
+    applyMapView(mapRef.current, mapView);
+    controlRef.current?.update(isLockedOn, isCentered, mapView);
+  }, [mapView, isLockedOn, isCentered]);
 
   // Use full height so the map fills any explicit-height parent container
   if (webglSupported === false) {
