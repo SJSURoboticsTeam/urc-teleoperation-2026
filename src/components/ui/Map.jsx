@@ -75,14 +75,26 @@ const SATELLITE_RASTER = {
   attribution: '<a href="https://www.usgs.gov/centers/eros/science/usgs-eros-archive-aerial-photography-national-agriculture-imagery-program-naip" target="_blank">Imagery: USDA NAIP via USGS</a>',
 };
 
-// Options for the "Map View" dropdown: base layer plus whether 3D terrain is on
-const MAP_VIEWS = {
-  streets: { label: "Streets", satellite: false, terrain: false },
-  "streets-3d": { label: "Streets + 3D", satellite: false, terrain: true },
-  satellite: { label: "Satellite", satellite: true, terrain: false },
-  "satellite-3d": { label: "Satellite + 3D", satellite: true, terrain: true },
+// Online only: the NAIP server is slow or drops some tiles (seen taking 30 s+), so USGS's
+// pre-rendered imagery cache (z16, fast CDN) is drawn underneath. Gaps show slightly softer
+// imagery instead of the street map until NAIP arrives. Prod uses one local source.
+const SATELLITE_FALLBACK_SOURCE = "satellite-imagery-fallback";
+const SATELLITE_FALLBACK_LAYER = "satellite-imagery-fallback";
+const SATELLITE_FALLBACK_RASTER = import.meta.env.MODE === "prod" ? null : {
+  type: "raster",
+  tiles: ["https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}"],
+  tileSize: 256,
+  maxzoom: 16,
+  attribution: '<a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank">USGS The National Map</a>',
 };
-const DEFAULT_MAP_VIEW = "streets";
+
+// Options for the "Map View" dropdown: base layer, 3D terrain, and extruded 3D buildings
+const MAP_VIEWS = {
+  "streets-3d": { label: "Streets", satellite: false, terrain: true, buildings: true },
+  "satellite-3d": { label: "Satellite", satellite: true, terrain: true, buildings: false },
+  "satellite-3d-buildings": { label: "Satellite + Buildings", satellite: true, terrain: true, buildings: true },
+};
+const DEFAULT_MAP_VIEW = "streets-3d";
 
 // Adds DEM, imagery, and their hidden layers. Sources only fetch tiles once terrain or a
 // visible layer uses them, so nothing extra is downloaded in the default Streets view.
@@ -99,6 +111,16 @@ function addMapViewLayers(map) {
     layout: { visibility: "none" },
     paint: { "hillshade-shadow-color": "#473B24", "hillshade-exaggeration": 0.4 },
   }, firstSymbolLayer);
+  if (SATELLITE_FALLBACK_RASTER) {
+    // Added first so the NAIP layer below is inserted above it
+    map.addSource(SATELLITE_FALLBACK_SOURCE, SATELLITE_FALLBACK_RASTER);
+    map.addLayer({
+      id: SATELLITE_FALLBACK_LAYER,
+      type: "raster",
+      source: SATELLITE_FALLBACK_SOURCE,
+      layout: { visibility: "none" },
+    }, firstSymbolLayer);
+  }
   map.addLayer({
     id: SATELLITE_LAYER,
     type: "raster",
@@ -118,9 +140,10 @@ function applyMapView(map, viewKey) {
   const view = MAP_VIEWS[viewKey] ?? MAP_VIEWS[DEFAULT_MAP_VIEW];
   map.setTerrain(view.terrain ? { source: TERRAIN_SOURCE, exaggeration: TERRAIN_EXAGGERATION } : null);
   setLayerVisible(map, SATELLITE_LAYER, view.satellite);
-  // Imagery already shows real shading, and gray extruded buildings would cover it
+  setLayerVisible(map, SATELLITE_FALLBACK_LAYER, view.satellite); // no-op in prod (layer not added)
+  // Imagery already shows real shading, so hillshade is only drawn over the street map
   setLayerVisible(map, HILLSHADE_LAYER, view.terrain && !view.satellite);
-  setLayerVisible(map, "3d-buildings", !view.satellite);
+  setLayerVisible(map, "3d-buildings", view.buildings);
 }
 
 function TrailControlUI({ points, ready, recording, hasUnsavedTrail, onStart, onStop, onClear, importedTrail, onClearImport, mapData, locationsLocked, onImportMap, onClearMap }) {
@@ -429,10 +452,11 @@ function LockOnControlUI({ isLockedOn, isCentered, mapView, onToggleLock, onTogg
         label="Map View"
         value={mapView}
         onChange={(event) => onChangeMapView(event.target.value)}
-        sx={{ mt: 1 }}
+        // Fixed width that fits the longest label, so the panel doesn't resize on selection
+        sx={{ mt: 1, width: 216, "& .MuiSelect-select": { fontSize: 14 } }}
       >
         {Object.entries(MAP_VIEWS).map(([key, view]) => (
-          <MenuItem key={key} value={key}>{view.label}</MenuItem>
+          <MenuItem key={key} value={key} sx={{ fontSize: 14 }}>{view.label}</MenuItem>
         ))}
       </TextField>
     </Box>
