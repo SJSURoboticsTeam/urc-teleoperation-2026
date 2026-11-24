@@ -34,6 +34,51 @@ function countLocations({ siteReadings, targets, pois }) {
 const describeCounts = ({ sites, targets, pois }) =>
   `${plural(sites, "science site")}, ${plural(targets, "autonomy target")}, and ${plural(pois, "POI")}`;
 
+// 3D terrain uses Terrarium-encoded PNG elevation tiles. In prod (rover LAN, no internet)
+// they come from the local tileserver's "terrain" dataset; elsewhere from the public
+// AWS Terrain Tiles bucket (no API key). Terrain and hillshade use separate sources, as
+// MapLibre recommends, so each can cache tiles at the resolution it needs.
+const TERRAIN_SOURCE = "terrain-dem";
+const HILLSHADE_SOURCE = "terrain-hillshade-dem";
+const HILLSHADE_LAYER = "terrain-hillshade";
+const TERRAIN_EXAGGERATION = 1; // 1 = true scale, so slopes look like what the rover will drive
+const TERRAIN_DEM = {
+  type: "raster-dem",
+  tiles: [
+    import.meta.env.MODE === "prod"
+      ? "http://192.168.1.2:8080/data/terrain/{z}/{x}/{y}.png"
+      : "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+  ],
+  encoding: "terrarium",
+  tileSize: 256,
+  maxzoom: 15, // MapLibre overzooms past this, so offline tiles only need to go up to z15
+  attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank">Terrain: Mapzen/AWS</a>',
+};
+
+// Adds DEM sources and a hidden hillshade layer. Sources only fetch tiles once terrain or
+// a visible layer uses them, so nothing is downloaded while the toggle is off.
+function addTerrainLayers(map) {
+  map.addSource(TERRAIN_SOURCE, TERRAIN_DEM);
+  map.addSource(HILLSHADE_SOURCE, TERRAIN_DEM);
+  // Draw hillshade under the first label layer so text stays readable
+  const firstSymbolLayer = map.getStyle().layers?.find((layer) => layer.type === "symbol")?.id;
+  map.addLayer({
+    id: HILLSHADE_LAYER,
+    type: "hillshade",
+    source: HILLSHADE_SOURCE,
+    layout: { visibility: "none" },
+    paint: { "hillshade-shadow-color": "#473B24", "hillshade-exaggeration": 0.4 },
+  }, firstSymbolLayer);
+}
+
+function applyTerrain(map, enabled) {
+  if (!map?.getSource(TERRAIN_SOURCE)) return; // sources are added once the style loads
+  map.setTerrain(enabled ? { source: TERRAIN_SOURCE, exaggeration: TERRAIN_EXAGGERATION } : null);
+  if (map.getLayer(HILLSHADE_LAYER)) {
+    map.setLayoutProperty(HILLSHADE_LAYER, "visibility", enabled ? "visible" : "none");
+  }
+}
+
 function TrailControlUI({ points, ready, recording, hasUnsavedTrail, onStart, onStop, onClear, importedTrail, onClearImport, mapData, locationsLocked, onImportMap, onClearMap }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmClearMap, setConfirmClearMap] = useState(false);
@@ -294,7 +339,7 @@ function isWebglSupported() {
   }
 }
 
-function LockOnControlUI({ isLockedOn, isCentered, onToggleLock, onToggleCenter }) {
+function LockOnControlUI({ isLockedOn, isCentered, isTerrainOn, onToggleLock, onToggleCenter, onToggleTerrain }) {
   return (
     <Box
       sx={{
@@ -333,16 +378,31 @@ function LockOnControlUI({ isLockedOn, isCentered, onToggleLock, onToggleCenter 
         }
         label={<Typography variant="body2">Include Base</Typography>}
       />
+      <FormControlLabel
+        control={
+          <Switch
+            checked={isTerrainOn}
+            onChange={onToggleTerrain}
+            sx={{
+              "& .MuiSwitch-thumb": { bgcolor: isTerrainOn ? "#0a890e" : "#890707" },
+              "& .MuiSwitch-track": { bgcolor: isTerrainOn ? "#0a890e" : "#890707" },
+            }}
+          />
+        }
+        label={<Typography variant="body2">3D Terrain</Typography>}
+      />
     </Box>
   );
 }
 
 class LockOnControl {
-  constructor(onToggleLock, onToggleCenter) {
+  constructor(onToggleLock, onToggleCenter, onToggleTerrain) {
     this._isLockedOn = null;
     this._isCentered = null;
+    this._isTerrainOn = null;
     this._onToggleLock = onToggleLock;
     this._onToggleCenter = onToggleCenter;
+    this._onToggleTerrain = onToggleTerrain;
     this._root = null;
   }
   onAdd(map) {
@@ -350,21 +410,24 @@ class LockOnControl {
     this._container = document.createElement("div");
     this._container.className = "maplibregl-ctrl my-custom-control";
     this._root = ReactDOM.createRoot(this._container);
-    this.update(true, false);
+    this.update(true, false, false);
     return this._container;
   }
-  update(isLockedOn, isCentered) {
+  update(isLockedOn, isCentered, isTerrainOn) {
     if(!this._root) {
       return;
     }
     this._isLockedOn = isLockedOn;
     this._isCentered = isCentered;
+    this._isTerrainOn = isTerrainOn;
     this._root.render(
       <LockOnControlUI
         isLockedOn = {isLockedOn}
         isCentered = {isCentered}
+        isTerrainOn = {isTerrainOn}
         onToggleLock = {this._onToggleLock}
         onToggleCenter = {this._onToggleCenter}
+        onToggleTerrain = {this._onToggleTerrain}
       />
     );
   }
@@ -671,6 +734,10 @@ export default function Map() {
   const [isCentered, setIsCentered] = useState(false);
   const [webglSupported, setWebglSupported] = useState(null);
   const [importedTrail, setImportedTrail] = useState(null);
+  const [terrainEnabled, setTerrainEnabled] = useState(false);
+  const terrainEnabledRef = useRef(terrainEnabled);
+  terrainEnabledRef.current = terrainEnabled;
+
   const clearImportedTrail = useCallback(() => setImportedTrail(null), []);
 
   const { robotCoordinates, baseCoordinates, robotSignalDiff, baseSignalDiff, trailPoints, trailReady, isRecording, hasUnsavedTrail, startRecording, stopRecording, clearTrail, pois, addPoi, renamePoi, removePoi, replacePois } = useGPS();
@@ -893,7 +960,8 @@ export default function Map() {
       .addTo(map);
     const lockOnControl = new LockOnControl(() =>
       setIsLockedOn((prev) => !prev),
-      ()  => setIsCentered((prev) => !prev)
+      ()  => setIsCentered((prev) => !prev),
+      () => setTerrainEnabled((prev) => !prev)
     );
     const coordControl = new CoordControl("#ff0000");
     const coordControl2 = new CoordControl("#0077ff");
@@ -979,6 +1047,14 @@ export default function Map() {
           // If adding the layer fails, don't crash the whole map
           console.warn("Could not add 3D-buildings layer:", e);
         }
+      }
+
+      // Added before the trail/accuracy layers so those draw on top of the hillshade
+      try {
+        addTerrainLayers(map);
+        applyTerrain(map, terrainEnabledRef.current);
+      } catch (e) {
+        console.warn("Could not add terrain layers:", e);
       }
 
       // Add the GPS trail source and layer to the map
@@ -1258,9 +1334,14 @@ export default function Map() {
     }
 
     if(controlRef.current) {
-      controlRef.current.update(isLockedOn, isCentered);
+      controlRef.current.update(isLockedOn, isCentered, terrainEnabledRef.current);
     }
   }, [robotCoordinates, baseCoordinates, isLockedOn, isCentered]);
+
+  useEffect(() => {
+    applyTerrain(mapRef.current, terrainEnabled);
+    controlRef.current?.update(isLockedOn, isCentered, terrainEnabled);
+  }, [terrainEnabled, isLockedOn, isCentered]);
 
   // Use full height so the map fills any explicit-height parent container
   if (webglSupported === false) {
