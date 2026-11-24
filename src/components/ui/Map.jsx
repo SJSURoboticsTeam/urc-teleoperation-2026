@@ -46,18 +46,21 @@ const TERRAIN_DEM = {
   type: "raster-dem",
   tiles: [
     import.meta.env.MODE === "prod"
-      ? "http://192.168.1.2:8080/data/terrain/{z}/{x}/{y}.png"
-      : "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+      ? "http://192.168.1.2:8080/data/terrain/{z}/{x}/{y}.webp"
+      : "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp",
   ],
   encoding: "terrarium",
-  tileSize: 256,
-  maxzoom: 15, // MapLibre overzooms past this, so offline tiles only need to go up to z15
-  attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank">Terrain: Mapzen/AWS</a>',
+  tileSize: 512,
+  // z16 at 512px is ~1 m/pixel (the lidar's resolution, same detail as z17 at 256px).
+  // MapLibre overzooms past this, so offline extracts only need to go up to z16.
+  maxzoom: 16,
+  attribution: '<a href="https://mapterhorn.com/attribution" target="_blank">Terrain: Mapterhorn</a>',
 };
 
-// Aerial imagery. Online it uses USGS National Map orthoimagery (public domain, US only,
-// cached to z16 and overzoomed beyond); in prod it comes from the local tileserver's
-// "satellite" dataset so it can be downloaded ahead of time for the air-gapped rover.
+// Aerial imagery from USGS NAIP (public domain, US only, 0.6 m or finer). The ImageServer
+// renders any web-mercator box on request, giving full-resolution tiles to z18 (~0.5
+// m/pixel); tiles render server-side, so each takes ~1 s to arrive. In prod it comes from
+// the local tileserver's "satellite" dataset so it can be downloaded ahead of time.
 const SATELLITE_SOURCE = "satellite-imagery";
 const SATELLITE_LAYER = "satellite-imagery";
 const SATELLITE_RASTER = {
@@ -65,11 +68,11 @@ const SATELLITE_RASTER = {
   tiles: [
     import.meta.env.MODE === "prod"
       ? "http://192.168.1.2:8080/data/satellite/{z}/{x}/{y}.jpg"
-      : "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}",
+      : "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image",
   ],
   tileSize: 256,
-  maxzoom: 16,
-  attribution: '<a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank">Imagery: USGS The National Map</a>',
+  maxzoom: 18,
+  attribution: '<a href="https://www.usgs.gov/centers/eros/science/usgs-eros-archive-aerial-photography-national-agriculture-imagery-program-naip" target="_blank">Imagery: USDA NAIP via USGS</a>',
 };
 
 // Options for the "Map View" dropdown: base layer plus whether 3D terrain is on
