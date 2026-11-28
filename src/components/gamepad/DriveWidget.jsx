@@ -38,9 +38,25 @@ function isDiverged(commanded, actual) {
   return Math.abs(actual) < Math.abs(commanded) * DIVERGENCE_RATIO;
 }
 
+// With a controller attached the axes are the live command and update every
+// frame. Without one nothing drives them, so fall back to what the backend
+// says it last accepted - otherwise the top row would read 0.0 while the
+// rover is plainly moving (and the --offline simulator drives itself).
+function localOr(axisValue, reportedValue) {
+  return Number.isFinite(axisValue) && axisValue !== 0 ? axisValue : reportedValue;
+}
+
 // Module scope on purpose: defined inside the parent it remounts every render.
-function VelocityItem({ commanded, actual, label, dimmed }) {
-  const diverged = isDiverged(commanded, actual);
+//
+// Two numbers per box. The top one is local: the controller axis as the
+// browser sees it this frame, so it tracks the stick with no round trip. The
+// bottom one is the rover's measurement, which costs a full command -> CAN ->
+// feedback -> socket trip and therefore always trails.
+//
+// They are labelled rather than both called "commanded" because the local
+// value is the stick position, not proof that anything was transmitted.
+function VelocityItem({ local, actual, label, dimmed }) {
+  const diverged = isDiverged(local, actual);
 
   return (
     <Box
@@ -61,12 +77,12 @@ function VelocityItem({ commanded, actual, label, dimmed }) {
           opacity: dimmed ? 0.55 : 1,
         }}
       >
-        <Typography sx={{ fontSize: "1.25rem", lineHeight: 1.05, fontWeight: 700 }}>
-          {formatValue(commanded)}
+        <Typography sx={{ fontSize: "1.25rem", lineHeight: 1.0, fontWeight: 700 }}>
+          {formatValue(local)}
         </Typography>
         <Typography
           color={diverged ? "error.dark" : "success.main"}
-          sx={{ fontSize: "1rem", lineHeight: 1.05, fontWeight: 700 }}
+          sx={{ fontSize: "1rem", lineHeight: 1.0, fontWeight: 600 }}
         >
           {formatValue(actual)}
         </Typography>
@@ -301,19 +317,19 @@ export default function DriveManualInput({
             }}
           >
             <VelocityItem
-              commanded={reportedCommand.xVel}
+              local={localOr(forwardsVelocity, reportedCommand.xVel)}
               actual={velocitiesFresh ? measured.xVel : null}
               label="X Vel"
               dimmed={controlsLocked || driveLocked}
             />
             <VelocityItem
-              commanded={reportedCommand.yVel}
+              local={localOr(sidewaysVelocity, reportedCommand.yVel)}
               actual={velocitiesFresh ? measured.yVel : null}
               label="Y Vel"
               dimmed={controlsLocked || driveLocked}
             />
             <VelocityItem
-              commanded={reportedCommand.rotVel}
+              local={localOr(rotationalVelocity, reportedCommand.rotVel)}
               actual={velocitiesFresh ? measured.rotVel : null}
               label="Rotational"
               dimmed={controlsLocked || driveLocked}
@@ -402,9 +418,9 @@ export default function DriveManualInput({
               gap: 1.25,
             }}
           >
-            <VelocityItem commanded={panX} actual={null} label="Mast W" dimmed={controlsLocked} />
-            <VelocityItem commanded={panY} actual={null} label="Mast H" dimmed={controlsLocked} />
-            <VelocityItem commanded={wheels_x} actual={null} label="Wheels" dimmed={controlsLocked} />
+            <VelocityItem local={panX} actual={null} label="Mast W" dimmed={controlsLocked} />
+            <VelocityItem local={panY} actual={null} label="Mast H" dimmed={controlsLocked} />
+            <VelocityItem local={wheels_x} actual={null} label="Wheels" dimmed={controlsLocked} />
           </Box>
           <Box
             sx={{
