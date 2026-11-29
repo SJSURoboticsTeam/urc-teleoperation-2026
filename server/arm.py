@@ -15,6 +15,7 @@ from soft_stop import is_soft_stopped
 
 _session_log = deque(maxlen=5000)
 _last_wrist_motor = {"pitch": None, "roll": None}  
+_last_wrist = {"pitch": 0.0, "roll": 0.0}
 _arm_homing_active = False
 _arm_homing_poll_task = None
 _arm_homing_seen = False
@@ -582,11 +583,6 @@ def parse_arm_data(data, serial_ports):
     return None
 
 def register_arm_events(sio, serial_ports):
-
-    # _last_wrist lives here (closure scope) so it persists across calls
-    # AUTO TX sends one joint at a time, but wrist needs both motors together
-    _last_wrist = {"pitch": 0.0, "roll": 0.0}
-
     @sio.event
     async def armCommands(sid, data):
         """
