@@ -561,7 +561,6 @@ export default function ArmView() {
             </Typography>
           </Box>
         </Box>
-      </Box>
       <Box
         sx={{
           display: "flex",
