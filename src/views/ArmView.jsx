@@ -252,12 +252,22 @@ export default function ArmView() {
   }, []);
 
   useEffect(() => {
-    const handleHomingState = ({ active }) => {
-      setHomingActive(Boolean(active));
+    const handleHomingState = (state = {}) => {
+      setHomingActive(Boolean(state.active));
+    };
+
+    const syncHomingState = () => {
+      robotsocket.emit("getArmHomingState", handleHomingState);
     };
 
     robotsocket.on("armHomingState", handleHomingState);
-    return () => robotsocket.off("armHomingState", handleHomingState);
+    robotsocket.on("connect", syncHomingState);
+    syncHomingState();
+
+    return () => {
+      robotsocket.off("armHomingState", handleHomingState);
+      robotsocket.off("connect", syncHomingState);
+    };
   }, []);
 
   // Clear pulse timers on unmount.

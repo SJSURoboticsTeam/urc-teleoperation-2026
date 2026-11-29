@@ -716,6 +716,10 @@ def register_arm_events(sio, serial_ports):
             monitor_arm_homing(serial_ports)
         )
         return "OK"
+    
+    @sio.event
+    async def getArmHomingState(sid):
+        return {"active": is_arm_homing()}
 
 async def request_arm_position_loop(serial_ports):
     """
