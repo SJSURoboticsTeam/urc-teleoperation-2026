@@ -21,7 +21,7 @@ from drive_uart import (
     send_drive_command as send_uart_drive_command,
     send_drive_heartbeat,
 )
-from arm import read_arm_can_loop, request_arm_position_loop, register_arm_events, send_arm_status_request
+from arm import read_arm_can_loop, request_arm_position_loop, register_arm_events, send_arm_status_request, begin_arm_homing_recovery_check, is_arm_homing
 from camera_pt import register_camera_pt_events
 from autonomy import get_autonomy_states
 from gps import ZEDF9P, GPS_Data, GNRMC, read_gps_data, send_fake_gps_data
@@ -243,6 +243,11 @@ async def connectRoverPeripheral(sid, line, id):
 
             serial_ports[line]["port"] = port
             serial_ports[line]["id"] = id
+
+            if line == "arm" and is_arm_homing():
+                begin_arm_homing_recovery_check()
+                await sio.emit("armHomingState", {"active": True})
+
             await sio.emit("forcecanrefresh", skip_sid=sid)
             return "OK"
         except Exception as e:

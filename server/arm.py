@@ -18,6 +18,7 @@ _last_wrist_motor = {"pitch": None, "roll": None}
 _arm_homing_active = False
 _arm_homing_poll_task = None
 _arm_homing_seen = False
+_arm_homing_recovery_check = False
 
 def log_frame(direction, raw):
     """direction: 'TX' or 'RX'"""
@@ -121,6 +122,18 @@ def should_send_joint(joint_name):
 
 def is_arm_homing():
     return _arm_homing_active
+
+def begin_arm_homing_recovery_check():
+    """Require fresh active-action reports after an arm reconnect."""
+    global _arm_homing_recovery_check
+
+    if not _arm_homing_active:
+        return
+
+    for joint_name in _arm_active_action:
+        _arm_active_action[joint_name] = None
+
+    _arm_homing_recovery_check = True
 
 def invalidate_arm_connection(serial_ports, reason, failed_port):
     """
@@ -531,7 +544,7 @@ def parse_arm_data(data, serial_ports):
         if frame_info["dlc"] == 2:
             payload = frame_info["payload_bytes"]
             if len(payload) == 2 and payload[0] == 0x29:
-                global _arm_homing_active, _arm_homing_seen
+                global _arm_homing_active, _arm_homing_seen, _arm_homing_recovery_check
 
                 joint_name = RECEIVE_ID_TO_JOINT[can_id]
                 action = payload[1]
@@ -540,17 +553,20 @@ def parse_arm_data(data, serial_ports):
                 if action == 2:  # 2 = homing
                     _arm_homing_seen = True
 
-                if (
-                    _arm_homing_active
-                    and _arm_homing_seen
-                    and all(
-                        value is not None and value != 2
-                        for value in _arm_active_action.values()
-                    )
-                ):
+                all_servos_reported_not_homing = all(
+                    value is not None and value != 2
+                    for value in _arm_active_action.values()
+                )
+
+                if (_arm_homing_active and all_servos_reported_not_homing and (_arm_homing_seen or _arm_homing_recovery_check)):
+                    recovered_without_observing_homing = ( _arm_homing_recovery_check and not _arm_homing_seen)
                     _arm_homing_active = False
-                    print("[ARM] All servos report homing complete")
-                    return {"type": "homing_complete"}
+                    _arm_homing_recovery_check = False
+                    print("[ARM] No servos report active homing")
+                    return {
+                        "type": "homing_complete",
+                        "confirmed": not recovered_without_observing_homing,
+                    }
 
                 return {
                     "type": "active_action",
@@ -679,7 +695,7 @@ def register_arm_events(sio, serial_ports):
 
     @sio.event
     async def armHoming(sid):
-        global _arm_homing_active, _arm_homing_poll_task, _arm_homing_seen
+        global _arm_homing_active, _arm_homing_poll_task, _arm_homing_seen, _arm_homing_recovery_check
 
         if is_soft_stopped():
             print(f"[{sid}] armHoming ignored: soft stop active")
@@ -695,6 +711,7 @@ def register_arm_events(sio, serial_ports):
             _arm_active_action[joint_name] = None
 
         _arm_homing_seen = False
+        _arm_homing_recovery_check = False
         _arm_homing_active = True
 
         if not await send_arm_homing(serial_ports):
