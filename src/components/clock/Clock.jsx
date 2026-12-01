@@ -3,6 +3,7 @@ import {
   Box,
   Button,
   ButtonBase,
+  CircularProgress,
   LinearProgress,
   MenuItem,
   Select,
@@ -10,6 +11,7 @@ import {
   Typography,
 } from "@mui/material";
 import TimerOutlined from "@mui/icons-material/TimerOutlined";
+import { useState } from "react";
 import { useCompetitionTimer } from "../../contexts/CompetitionTimerContext";
 import { useConnectionStatus } from "../../contexts/ConnectionContext";
 
@@ -23,6 +25,7 @@ function formatTime(seconds) {
 }
 
 export default function Clock({ openPane, setOpenPane, openUp = false }) {
+  const [actionError, setActionError] = useState("");
   const { baseConnected } = useConnectionStatus();
   const isDemoMode = import.meta.env.MODE === "demo";
   const backendAvailable = baseConnected || isDemoMode;
@@ -39,6 +42,22 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
     resetTimer,
   } = useCompetitionTimer();
 
+  const runTimerAction = async (action) => {
+    setActionError("");
+
+    try {
+      const result = await action();
+
+      if (!result || result.ok !== true) {
+        setActionError(result?.error || "Timer command failed.");
+      }
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : "Timer command failed.",
+      );
+    }
+  };
+
   const isStopwatch = timerState.mode === "stopwatch";
   const displayedSeconds = isStopwatch
     ? elapsedSeconds
@@ -52,11 +71,11 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
     const value = event.target.value;
 
     if (value === "stopwatch") {
-      setMode("stopwatch");
+      runTimerAction(() => setMode("stopwatch"));
       return;
     }
 
-    setPreset(Number(value));
+    runTimerAction(() => setPreset(Number(value)));
   };
 
   const progress =
@@ -132,8 +151,37 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
               backgroundColor: timerIconColor,
               color: "common.white",
               boxShadow: isRunning ? 2 : 0,
+              position: "relative",
             }}
           >
+            {!isStopwatch && (
+              <>
+                <CircularProgress
+                  variant="determinate"
+                  value={100}
+                  size={24}
+                  thickness={5}
+                  sx={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    color: "rgba(255, 255, 255, 0.3)",
+                  }}
+                />
+                <CircularProgress
+                  variant="determinate"
+                  value={progress}
+                  size={24}
+                  thickness={5}
+                  sx={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    color: "common.white",
+                  }}
+                />
+              </>
+            )}
             <TimerOutlined fontSize="small" />
           </Box>
 
@@ -207,6 +255,12 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
               </Alert>
             )}
 
+            {actionError && (
+              <Alert severity="error" role="alert" sx={{ fontSize: "0.8rem" }}>
+                {actionError}
+              </Alert>
+            )}
+
             <Select
               size="small"
               value={timerSelection}
@@ -239,7 +293,7 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
                   isFinished ||
                   !backendAvailable
                 }
-                onClick={startTimer}
+                onClick={() => runTimerAction(startTimer)}
               >
                 START
               </Button>
@@ -248,7 +302,7 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
                 fullWidth
                 variant="outlined"
                 disabled={isLoading || !isRunning || !backendAvailable}
-                onClick={pauseTimer}
+                onClick={() => runTimerAction(pauseTimer)}
               >
                 PAUSE
               </Button>
@@ -258,7 +312,7 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
                 variant="outlined"
                 color="error"
                 disabled={isLoading || !backendAvailable}
-                onClick={resetTimer}
+                onClick={() => runTimerAction(resetTimer)}
               >
                 RESET
               </Button>
