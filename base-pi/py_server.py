@@ -12,6 +12,7 @@ from metrics import asyncsshloop, register_metric_events, cpuloop, send_fake_ant
 from gps import ZEDF9P, read_gps_data, send_fake_gps_data
 from shutdown import register_shutdown_commands
 from video import send_fake_video_stats, videoloop
+from competition_timer import CompetitionTimer, register_timer_events
 import sys, subprocess
 from notes import register_notes_events
 
@@ -103,6 +104,8 @@ sio = socketio.AsyncServer(async_mode='asgi', cors_allowed_origins='*',allow_upg
 #     'password': 'admin',
 # })
 app = socketio.ASGIApp(sio)
+
+competition_timer = CompetitionTimer()
 
 # =================== Robot Client Setup ===================
 
@@ -228,6 +231,7 @@ video_task_started = False
 register_metric_events(sio)
 register_notes_events(sio)
 register_shutdown_commands(sio)
+register_timer_events(sio, competition_timer)
 # =================== Start Server ===================
 
 @sio.event
@@ -240,6 +244,13 @@ async def connect(sid,environ):
     global video_task_started
     # Ensure we log connection and keep metrics' client count in sync
     print(f"Client connected (py_server): {sid}")
+
+    await sio.emit(
+        "competitionTimerUpdated",
+        competition_timer.get_state(),
+        to=sid,
+    )
+
     try:
         metrics.numClients += 1
     except Exception:
