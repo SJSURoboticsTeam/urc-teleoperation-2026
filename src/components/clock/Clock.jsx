@@ -87,7 +87,7 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
   const isFinished = timerState.status === "finished";
 
   const timerIconColor = isRunning
-      ? "warning.main"
+      ? isStopwatch? "secondary.main" : "warning.main"
       : isFinished
         ? "error.main"
         : "info.main";
@@ -102,6 +102,8 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
       setOpenPane("Clock");
     }
   };
+
+  const TIMER_PRESETS = [1, 3, 5, 10, 15, 20, 30, 45, 60];
 
   return (
     <Box
@@ -142,8 +144,8 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
         >
           <Box
             sx={{
-              width: 24,
-              height: 24,
+              width: 35,
+              height: 35,
               borderRadius: "50%",
               display: "flex",
               alignItems: "center",
@@ -159,7 +161,7 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
                 <CircularProgress
                   variant="determinate"
                   value={100}
-                  size={24}
+                  size={35}
                   thickness={5}
                   sx={{
                     position: "absolute",
@@ -171,7 +173,7 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
                 <CircularProgress
                   variant="determinate"
                   value={progress}
-                  size={24}
+                  size={35}
                   thickness={5}
                   sx={{
                     position: "absolute",
@@ -182,7 +184,7 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
                 />
               </>
             )}
-            <TimerOutlined fontSize="small" />
+            <TimerOutlined sx={{ fontSize: isStopwatch ? 26 : 22 }} />
           </Box>
 
           <Typography
@@ -272,7 +274,7 @@ export default function Clock({ openPane, setOpenPane, openUp = false }) {
               }
               onChange={handleTimerSelectionChange}
             >
-              {[5, 10, 15, 20, 30, 45, 60].map((minutes) => (
+              {TIMER_PRESETS.map((minutes) => (
                 <MenuItem key={minutes} value={String(minutes)}>
                   {minutes} minutes
                 </MenuItem>

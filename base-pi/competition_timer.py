@@ -2,7 +2,7 @@ import math
 import time
 
 
-TIMER_PRESETS = (5, 10, 15, 20, 30, 45, 60)
+TIMER_PRESETS = (1, 3, 5, 10, 15, 20, 30, 45, 60)
 
 
 class CompetitionTimer:
@@ -158,3 +158,103 @@ class CompetitionTimer:
         self.ends_at = None
 
         return self.get_state()
+
+def register_timer_events(sio, competition_timer):
+    
+    async def broadcast_competition_timer():
+        """Send the current timer state to every connected client."""
+        await sio.emit(
+            "competitionTimerUpdated",
+            competition_timer.get_state(),
+)
+
+
+    @sio.event
+    async def getCompetitionTimer(sid):
+        """Return the current timer state to one requesting client."""
+        return competition_timer.get_state()
+
+
+    @sio.event
+    async def setCompetitionTimer(sid, data):
+        """Set a timer preset and broadcast the updated state."""
+        try:
+            minutes = data.get("presetMinutes")
+            state = competition_timer.set_preset(minutes)
+        except (AttributeError, TypeError, ValueError) as exc:
+            return {
+                "ok": False,
+                "error": str(exc),
+            }
+
+        await broadcast_competition_timer()
+
+        return {
+            "ok": True,
+            "state": state,
+        }
+
+
+    @sio.event
+    async def setCompetitionTimerMode(sid, data):
+        """Switch between countdown and stopwatch modes."""
+        try:
+            mode = data.get("mode")
+            state = competition_timer.set_mode(mode)
+        except (AttributeError, TypeError, ValueError) as exc:
+            return {
+                "ok": False,
+                "error": str(exc),
+            }
+
+        await broadcast_competition_timer()
+
+        return {
+            "ok": True,
+            "state": state,
+        }
+
+
+    @sio.event
+    async def startCompetitionTimer(sid):
+        """Start or resume the competition timer."""
+        try:
+            state = competition_timer.start()
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "error": str(exc),
+            }
+
+        await broadcast_competition_timer()
+
+        return {
+            "ok": True,
+            "state": state,
+        }
+
+
+    @sio.event
+    async def pauseCompetitionTimer(sid):
+        """Pause the competition timer."""
+        state = competition_timer.pause()
+
+        await broadcast_competition_timer()
+
+        return {
+            "ok": True,
+            "state": state,
+        }
+
+
+    @sio.event
+    async def resetCompetitionTimer(sid):
+        """Reset the timer to the selected preset."""
+        state = competition_timer.reset()
+
+        await broadcast_competition_timer()
+
+        return {
+            "ok": True,
+            "state": state,
+        }

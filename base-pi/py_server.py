@@ -12,7 +12,7 @@ from metrics import asyncsshloop, register_metric_events, cpuloop, send_fake_ant
 from gps import ZEDF9P, read_gps_data, send_fake_gps_data
 from shutdown import register_shutdown_commands
 from video import send_fake_video_stats, videoloop
-from competition_timer import CompetitionTimer
+from competition_timer import CompetitionTimer, register_timer_events
 import sys, subprocess
 from notes import register_notes_events
 
@@ -231,102 +231,8 @@ video_task_started = False
 register_metric_events(sio)
 register_notes_events(sio)
 register_shutdown_commands(sio)
+register_timer_events(sio, competition_timer)
 # =================== Start Server ===================
-async def broadcast_competition_timer():
-    """Send the current timer state to every connected client."""
-    await sio.emit(
-        "competitionTimerUpdated",
-        competition_timer.get_state(),
-    )
-
-
-@sio.event
-async def getCompetitionTimer(sid):
-    """Return the current timer state to one requesting client."""
-    return competition_timer.get_state()
-
-
-@sio.event
-async def setCompetitionTimer(sid, data):
-    """Set a timer preset and broadcast the updated state."""
-    try:
-        minutes = data.get("presetMinutes")
-        state = competition_timer.set_preset(minutes)
-    except (AttributeError, TypeError, ValueError) as exc:
-        return {
-            "ok": False,
-            "error": str(exc),
-        }
-
-    await broadcast_competition_timer()
-
-    return {
-        "ok": True,
-        "state": state,
-    }
-
-@sio.event
-async def setCompetitionTimerMode(sid, data):
-    """Switch between countdown and stopwatch modes."""
-    try:
-        mode = data.get("mode")
-        state = competition_timer.set_mode(mode)
-    except (AttributeError, TypeError, ValueError) as exc:
-        return {
-            "ok": False,
-            "error": str(exc),
-        }
-
-    await broadcast_competition_timer()
-
-    return {
-        "ok": True,
-        "state": state,
-    }
-
-@sio.event
-async def startCompetitionTimer(sid):
-    """Start or resume the competition timer."""
-    try:
-        state = competition_timer.start()
-    except ValueError as exc:
-        return {
-            "ok": False,
-            "error": str(exc),
-        }
-
-    await broadcast_competition_timer()
-
-    return {
-        "ok": True,
-        "state": state,
-    }
-
-
-@sio.event
-async def pauseCompetitionTimer(sid):
-    """Pause the competition timer."""
-    state = competition_timer.pause()
-
-    await broadcast_competition_timer()
-
-    return {
-        "ok": True,
-        "state": state,
-    }
-
-
-@sio.event
-async def resetCompetitionTimer(sid):
-    """Reset the timer to the selected preset."""
-    state = competition_timer.reset()
-
-    await broadcast_competition_timer()
-
-    return {
-        "ok": True,
-        "state": state,
-    }
 
 @sio.event
 async def connect(sid,environ):
