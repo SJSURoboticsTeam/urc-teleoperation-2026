@@ -62,6 +62,10 @@ export default function CameraPane({ cameraValue, onCameraChange }) {
   // True once the stream server has answered the reachability probe; the
   // iframe is only mounted after that.
   const [reachable, setReachable] = useState(false);
+  // Keep the probe result tied to the URL that was actually checked. Effects
+  // run after render, so this prevents a previous camera's result from
+  // mounting the newly selected iframe during the transition render.
+  const [reachableUrl, setReachableUrl] = useState(null);
   // Bumped by the Retry button to rerun the effect below for the same camera.
   const [retryCount, setRetryCount] = useState(0);
 
@@ -77,6 +81,7 @@ export default function CameraPane({ cameraValue, onCameraChange }) {
     setLoading(true);
     setError(false);
     setReachable(false);
+    setReachableUrl(null);
 
     if (isWebDemo) {
       setLoading(false);
@@ -106,7 +111,10 @@ export default function CameraPane({ cameraValue, onCameraChange }) {
       signal: controller.signal,
     })
       .then(() => {
-        if (!cancelled) setReachable(true);
+        if (!cancelled) {
+          setReachable(true);
+          setReachableUrl(selectedUrl);
+        }
       })
       .catch(fail);
 
@@ -226,7 +234,7 @@ export default function CameraPane({ cameraValue, onCameraChange }) {
             />
           ) : (
             // if error, iframe does not show to prevent browser error messages
-            !error && reachable && (
+            !error && reachable && reachableUrl === selectedUrl && (
               <iframe
                 key={selectedCamera.url}
                 src={selectedCamera.url}
