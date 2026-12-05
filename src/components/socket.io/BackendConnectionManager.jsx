@@ -418,11 +418,11 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
               </Box>
             </Box>
             <Divider flexItem sx={{ my: 2 }} />
-            <PeripheralManager openPane={openPane} />
-            <Box sx={{ mt: "auto" }}>
-              <Divider flexItem sx={{ my: 2 }} />
-              <ShutdownManager />
+            <Box sx={{ display: "flex", flexDirection: "column", flexGrow: 1, justifyContent: "center" }}>
+              <PeripheralManager openPane={openPane} />
             </Box>
+            <Divider flexItem sx={{ my: 2 }} />
+            <ShutdownManager />
           </Box>
         </Box>
       )}
