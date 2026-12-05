@@ -22,6 +22,16 @@ const versionStatuses = {
   disconnected: { label: "No backends connected", color: "text.secondary" },
 };
 
+const panelColumnSx = {
+  minWidth: 0,
+  display: "flex",
+  flexDirection: "column",
+  border: { md: "1px solid" },
+  borderColor: { md: "grey.300" },
+  borderRadius: { md: 2 },
+  p: { md: 1.5 },
+};
+
 export default function NavConnectionStatus({ openPane, setOpenPane, openUp = false }) {
   // Use centralized status instead of registering separate socket listeners here
   const {
@@ -249,17 +259,18 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
             background: "white",
             border: "1px solid gray",
             p: "10px",
-            width: { xs: 300, md: 600 },
+            width: { xs: 300, md: 640 },
             maxWidth: "calc(100vw - 16px)",
             maxHeight: "80dvh",
             overflowY: "auto",
             borderRadius: "12px",
             display: "grid",
             gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" },
+            alignItems: "stretch",
             gap: 2,
           }}
         >
-          <Box sx={{ minWidth: 0 }}>
+          <Box sx={panelColumnSx}>
             {isBaseConnected || isRobotConnected ? (
               <>
                 <div style={{ textAlign: "center", padding: "4px 0" }}>
@@ -346,12 +357,10 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
           </Box>
           <Box
             sx={{
-              minWidth: 0,
+              ...panelColumnSx,
+              borderTop: "1px solid",
               borderColor: "grey.300",
-              borderStyle: "solid",
-              borderWidth: { xs: "1px 0 0", md: "0 0 0 1px" },
-              pl: { xs: 0, md: 2 },
-              pt: { xs: 2, md: 0 },
+              pt: { xs: 2, md: 1.5 },
             }}
           >
             <Box
@@ -416,8 +425,10 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
             </Box>
             <hr className="border-t border-gray-300 my-4" />
             <PeripheralManager openPane={openPane} />
-            <hr className="border-t border-gray-300 my-4" />
-            <ShutdownManager />
+            <Box sx={{ mt: "auto" }}>
+              <hr className="border-t border-gray-300 my-4" />
+              <ShutdownManager />
+            </Box>
           </Box>
         </Box>
       )}
