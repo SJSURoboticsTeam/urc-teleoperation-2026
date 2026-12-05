@@ -260,69 +260,35 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
           }}
         >
           <Box sx={{ minWidth: 0 }}>
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                gap: 2,
-              }}
-            >
-              <Box>
-                <Typography
-                  sx={{ color: "black", mt: -1 }}
-                  variant="h6"
-                  fontWeight={600}
-                >
-                  ROBOT PI
-                </Typography>
-                <Button
-                  color="success"
-                  onClick={connectRobotPi}
-                  variant="contained"
-                  fullWidth
-                >
-                  CONNECT
-                </Button>
-                <Button
-                  color="error"
-                  onClick={disconnectRobotPI}
-                  variant="contained"
-                  fullWidth
-                  sx={{ mt: 1 }}
-                >
-                  DISCONNECT
-                </Button>
-              </Box>
-              <Box>
-                <Typography
-                  sx={{ color: "black", mt: -1 }}
-                  variant="h6"
-                  fontWeight={600}
-                >
-                  BASE PI
-                </Typography>
-                <Button
-                  color="success"
-                  onClick={connectBasePi}
-                  variant="contained"
-                  fullWidth
-                >
-                  CONNECT
-                </Button>
-                <Button
-                  color="error"
-                  onClick={disconnectBasePI}
-                  variant="contained"
-                  fullWidth
-                  sx={{ mt: 1 }}
-                >
-                  DISCONNECT
-                </Button>
-              </Box>
-            </Box>
-            <hr className="border-t border-gray-300 my-4" />
             {isBaseConnected || isRobotConnected ? (
               <>
+                <div style={{ textAlign: "center", padding: "4px 0" }}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      justifyContent: "center",
+                      alignItems: "center",
+                      gap: 1,
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: "50%",
+                        backgroundColor: health.color,
+                      }}
+                    />
+                    <Typography sx={{ color: "black", fontWeight: 600 }}>
+                      HEALTH: {healthLevel}
+                    </Typography>
+                  </Box>
+
+                  <Typography variant="caption" color="text.secondary">
+                    {health.message}
+                  </Typography>
+                </div>
+                <hr className="border-t border-gray-300 my-4" />
                 <Box
                   sx={{
                     display: "grid",
@@ -388,37 +354,67 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
               pt: { xs: 2, md: 0 },
             }}
           >
-            {isBaseConnected || isRobotConnected ? (
-              <>
-                <div style={{ textAlign: "center", padding: "4px 0" }}>
-                  <Box
-                    sx={{
-                      display: "flex",
-                      justifyContent: "center",
-                      alignItems: "center",
-                      gap: 1,
-                    }}
-                  >
-                    <Box
-                      sx={{
-                        width: 10,
-                        height: 10,
-                        borderRadius: "50%",
-                        backgroundColor: health.color,
-                      }}
-                    />
-                    <Typography sx={{ color: "black", fontWeight: 600 }}>
-                      HEALTH: {healthLevel}
-                    </Typography>
-                  </Box>
-
-                  <Typography variant="caption" color="text.secondary">
-                    {health.message}
-                  </Typography>
-                </div>
-                <hr className="border-t border-gray-300 my-4" />
-              </>
-            ) : null}
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: 2,
+              }}
+            >
+              <Box>
+                <Typography
+                  sx={{ color: "black", mt: -1 }}
+                  variant="h6"
+                  fontWeight={600}
+                >
+                  ROBOT PI
+                </Typography>
+                <Button
+                  color="success"
+                  onClick={connectRobotPi}
+                  variant="contained"
+                  fullWidth
+                >
+                  CONNECT
+                </Button>
+                <Button
+                  color="error"
+                  onClick={disconnectRobotPI}
+                  variant="contained"
+                  fullWidth
+                  sx={{ mt: 1 }}
+                >
+                  DISCONNECT
+                </Button>
+              </Box>
+              <Box>
+                <Typography
+                  sx={{ color: "black", mt: -1 }}
+                  variant="h6"
+                  fontWeight={600}
+                >
+                  BASE PI
+                </Typography>
+                <Button
+                  color="success"
+                  onClick={connectBasePi}
+                  variant="contained"
+                  fullWidth
+                >
+                  CONNECT
+                </Button>
+                <Button
+                  color="error"
+                  onClick={disconnectBasePI}
+                  variant="contained"
+                  fullWidth
+                  sx={{ mt: 1 }}
+                >
+                  DISCONNECT
+                </Button>
+              </Box>
+            </Box>
+            <hr className="border-t border-gray-300 my-4" />
             <PeripheralManager openPane={openPane} />
             <hr className="border-t border-gray-300 my-4" />
             <ShutdownManager />
