@@ -300,16 +300,16 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
                     {health.message}
                   </Typography>
                 </div>
-                <Divider flexItem sx={{ my: 2 }} />
+                <Divider flexItem sx={{ mt: 2, mb: 1 }} />
                 <Box
                   sx={{
                     display: "grid",
                     gridTemplateColumns: "1.5fr 1fr 1fr",
                     gap: 0.5,
                     backgroundColor: "#ebebeb",
-                    p: 1,
+                    px: 1,
+                    py: 0.5,
                     borderRadius: 2,
-                    mt: 1,
                   }}
                 >
                   {/* Headers */}
@@ -345,7 +345,7 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
                   <Typography sx={{ color: "black" }}>{robotConnType}</Typography>
                   <Typography sx={{ color: "black" }}>{baseConnType}</Typography>
                 </Box>
-                <Divider flexItem sx={{ my: 2 }} />
+                <Divider flexItem sx={{ mt: 1, mb: 2 }} />
               </>
             ) : null}
             <Box sx={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", columnGap: 1, mb: 1 }}>
