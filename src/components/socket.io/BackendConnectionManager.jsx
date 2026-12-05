@@ -300,7 +300,7 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
                     {health.message}
                   </Typography>
                 </div>
-                <Divider flexItem sx={{ mt: 2, mb: 1 }} />
+                <Divider flexItem sx={{ mt: 1, mb: 1 }} />
                 <Box
                   sx={{
                     display: "grid",
@@ -421,7 +421,7 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
             <Box sx={{ display: "flex", flexDirection: "column", flexGrow: 1, justifyContent: "center" }}>
               <PeripheralManager openPane={openPane} />
             </Box>
-            <Divider flexItem sx={{ my: 2 }} />
+            <Divider flexItem sx={{ my: 1 }} />
             <ShutdownManager />
           </Box>
         </Box>
