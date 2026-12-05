@@ -17,9 +17,7 @@ import { useConnectionStatus } from "../../contexts/ConnectionContext";
 import NumberSpinner from "./numberspinner";
 import { basesocket } from "../socket.io/socket";
 import { useSnackbar } from "notistack";
-
-// TODO: replace with real waypoint list once one exists
-const WAYPOINTS = ["Waypoint 1", "Waypoint 2", "Waypoint 3"];
+import { useGPS } from "../../contexts/GPSContext";
 
 export default function AntennaRotation({
   openPane,
@@ -27,6 +25,25 @@ export default function AntennaRotation({
   openUp = false,
 }) {
   const { enqueueSnackbar, closeSnackbar } = useSnackbar();
+  const {
+    robotCoordinates,
+    baseCoordinates,
+    robotSignalDiff,
+    baseSignalDiff,
+    trailPoints,
+    trailReady,
+    isRecording,
+    hasUnsavedTrail,
+    startRecording,
+    stopRecording,
+    clearTrail,
+    pois,
+    addPoi,
+    renamePoi,
+    removePoi,
+    replacePois,
+  } = useGPS();
+
   const { baseConnected } = useConnectionStatus();
   const [data, setData] = useState({
     txon: false,
@@ -45,6 +62,8 @@ export default function AntennaRotation({
       txon: updatedData.txon,
       mode: updatedData.mode,
       manualAngle: updatedData.manualAngle,
+      manualLat: pois[data.waypointName].lat,
+      manaulLong:pois[data.waypointName].long,
     };
     console.log(payload);
     basesocket.emit("setAntennaSettings", payload, (response) => {
@@ -62,7 +81,7 @@ export default function AntennaRotation({
     });
   };
 
-  async function antennaPulse()  {
+  async function antennaPulse() {
     //console.log("Pulsing antenna");
     basesocket.emit("antennaPulse", (response) => {
       console.log("PULSE RESPONSE:" + response);
@@ -73,7 +92,7 @@ export default function AntennaRotation({
         requestAntennaInfo();
       }
     });
-  };
+  }
 
   const requestAntennaInfo = useCallback(() => {
     // lock the ui so user can't do anything while loading
@@ -146,14 +165,41 @@ export default function AntennaRotation({
           <Typography sx={{ color: "black" }} variant="h6">
             ANTENNA ROTATION
           </Typography>
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr 1fr",
+              gap: 0.5,
+              backgroundColor: "#ebebeb",
+              p: 1,
+              borderRadius: 2,
+              mt: -0.25,
+            }}
+          >
+            {/* Headers */}
+            <Typography sx={{ color: "black" }} fontWeight={600}>
+              Status
+            </Typography>
+            <Typography sx={{ color: "black" }} fontWeight={600}>
+              Current
+            </Typography>
+            <Typography sx={{ color: "black" }} fontWeight={600}>
+              Target
+            </Typography>
+
+            <Typography sx={{ color: "black" }}>IDLE</Typography>
+            <Typography sx={{ color: "black" }}>0°</Typography>
+            <Typography sx={{ color: "black" }}>0°</Typography>
+          </Box>
           <Box sx={{ display: "flex", flexDirection: "row", ml: 1, mb: 1 }}>
             <FormControl>
               <RadioGroup
                 aria-labelledby="antenna-rotation"
                 name="radio-buttons-group"
                 value={data.mode}
-                onChange={(event) => updateAntennaSettings(event.target.value, "mode")}
-                
+                onChange={(event) =>
+                  updateAntennaSettings(event.target.value, "mode")
+                }
               >
                 <FormControlLabel
                   value="off"
@@ -190,7 +236,9 @@ export default function AntennaRotation({
                   <Select
                     size="small"
                     value={data.waypointName}
-                    onChange={(event) => updateAntennaSettings(event.target.value, "waypointName")}
+                    onChange={(event) =>
+                      updateAntennaSettings(event.target.value, "waypointName")
+                    }
                     disabled={data.mode != "waypoint" || data.loading}
                     displayEmpty
                     fullWidth
@@ -199,9 +247,9 @@ export default function AntennaRotation({
                     <MenuItem value="" disabled>
                       Select...
                     </MenuItem>
-                    {WAYPOINTS.map((name) => (
-                      <MenuItem key={name} value={name}>
-                        {name}
+                    {pois.map((poi) => (
+                      <MenuItem key={poi.id} value={poi.name}>
+                        {poi.name}
                       </MenuItem>
                     ))}
                   </Select>
@@ -216,7 +264,9 @@ export default function AntennaRotation({
                   <NumberSpinner
                     label="Angle"
                     value={data.manualAngle}
-                    onValueChange={(value) => updateAntennaSettings(value, "manualAngle")}
+                    onValueChange={(value) =>
+                      updateAntennaSettings(value, "manualAngle")
+                    }
                     min={0}
                     max={360}
                     step={5}
@@ -239,7 +289,9 @@ export default function AntennaRotation({
                 <Switch
                   checked={data.txon}
                   disabled={data.loading}
-                  onChange={(event) => updateAntennaSettings(event.target.checked, "txon")}
+                  onChange={(event) =>
+                    updateAntennaSettings(event.target.checked, "txon")
+                  }
                 />
               }
               label="AUTO TX"

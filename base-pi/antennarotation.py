@@ -48,6 +48,8 @@ async def antennasend(serial_ports, gps_heading):
             print("ANTENNA: GPS DATA IS NULL")
             status = 0
             angle = 0
+    elif antennadata.mode == "waypoint":
+        if(antennadata.waypointLong != None and antennadata.waypointLat != None)
     else:
         print("ANTENNA ERROR")
         status = 0
@@ -93,6 +95,8 @@ def register_antenna_events(sio, serial_ports, gps_heading):
         antennadata.txon = payload["txon"]
         antennadata.mode = payload["mode"]
         antennadata.manualAngle=int(payload["manualAngle"])
+        antennadata.waypointLat = payload["manualLat"]
+        antennadata.waypointLong = payload["manualLong"]
         print("ANTENNA SETTINGS SYNCED")
         return "OK"
 
