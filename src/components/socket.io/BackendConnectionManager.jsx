@@ -2,6 +2,7 @@ import { basesocket, robotsocket } from "./socket";
 import { useState, useEffect } from "react";
 import Typography from "@mui/material/Typography";
 import Button from "@mui/material/Button";
+import Divider from "@mui/material/Divider";
 import { green, red, yellow } from "@mui/material/colors";
 
 // Read shared connection state from the centralized context
@@ -26,10 +27,10 @@ const panelColumnSx = {
   minWidth: 0,
   display: "flex",
   flexDirection: "column",
-  border: { md: "1px solid" },
-  borderColor: { md: "grey.300" },
-  borderRadius: { md: 2 },
-  p: { md: 1.5 },
+  border: "1px solid",
+  borderColor: "grey.300",
+  borderRadius: 2,
+  p: { xs: 1, md: 1.5 },
 };
 
 export default function NavConnectionStatus({ openPane, setOpenPane, openUp = false }) {
@@ -259,7 +260,7 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
             background: "white",
             border: "1px solid gray",
             p: "10px",
-            width: { xs: 300, md: 640 },
+            width: { xs: 320, md: 640 },
             maxWidth: "calc(100vw - 16px)",
             maxHeight: "80dvh",
             overflowY: "auto",
@@ -299,7 +300,7 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
                     {health.message}
                   </Typography>
                 </div>
-                <hr className="border-t border-gray-300 my-4" />
+                <Divider flexItem sx={{ my: 2 }} />
                 <Box
                   sx={{
                     display: "grid",
@@ -344,7 +345,7 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
                   <Typography sx={{ color: "black" }}>{robotConnType}</Typography>
                   <Typography sx={{ color: "black" }}>{baseConnType}</Typography>
                 </Box>
-                <hr className="border-t border-gray-300 my-4" />
+                <Divider flexItem sx={{ my: 2 }} />
               </>
             ) : null}
             <Box sx={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", columnGap: 1, mb: 1 }}>
@@ -355,14 +356,7 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
             </Box>
             <SoftwareVersionDetails versions={versions} />
           </Box>
-          <Box
-            sx={{
-              ...panelColumnSx,
-              borderTop: "1px solid",
-              borderColor: "grey.300",
-              pt: { xs: 2, md: 1.5 },
-            }}
-          >
+          <Box sx={panelColumnSx}>
             <Box
               sx={{
                 display: "grid",
@@ -423,10 +417,10 @@ export default function NavConnectionStatus({ openPane, setOpenPane, openUp = fa
                 </Button>
               </Box>
             </Box>
-            <hr className="border-t border-gray-300 my-4" />
+            <Divider flexItem sx={{ my: 2 }} />
             <PeripheralManager openPane={openPane} />
             <Box sx={{ mt: "auto" }}>
-              <hr className="border-t border-gray-300 my-4" />
+              <Divider flexItem sx={{ my: 2 }} />
               <ShutdownManager />
             </Box>
           </Box>
