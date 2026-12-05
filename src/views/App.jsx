@@ -30,8 +30,11 @@ import ScienceProvider from "../providers/ScienceProvider";
 import DemoPopup from "../components/ui/DemoPane";
 import SoftStopBanner from "../components/ui/SoftStopBanner";
 import CompetitionTimerProvider from "../providers/CompetitionTimerProvider";
+import VersionWarning from "../components/socket.io/VersionWarning";
+import { useConnectionStatus } from "../contexts/ConnectionContext";
 
 function App() {
+  const { versions } = useConnectionStatus();
   // Global autonomy state so every view can react to it
   // Start in TELEOP mode on initial load
 
@@ -158,6 +161,7 @@ function App() {
                     </PeripheralProvider>
                   </SerialProvider>
                 </CompetitionTimerProvider>
+      <VersionWarning versions={versions} />
     </Box>
   );
 }
