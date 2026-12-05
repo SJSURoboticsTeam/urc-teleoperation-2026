@@ -549,17 +549,18 @@ def parse_arm_data(data, serial_ports):
                 if action == 2:  # 2 = homing
                     _arm_homing_seen = True
 
-                all_servos_reported_not_homing = all(
+                all_joints_reported_not_homing = all(
                     value is not None and value != 2
                     for value in _arm_active_action.values()
                 )
 
-                if _arm_homing_active and all_servos_reported_not_homing:
+                if _arm_homing_active and all_joints_reported_not_homing:
                     if _arm_homing_seen:
-                        print("[ARM] All servos report homing complete")
+                        print("[ARM] All joints report homing complete")
                     else:
-                        print("[ARM] No servos report active homing; action 2 was not observed")
-
+                        print("[ARM] No joints report active homing; action 2 was not observed")
+                                            
+                    _last_wrist.update(pitch=0.0, roll=0.0)
                     _arm_homing_active = False
                     return {"type": "homing_complete"}
 
