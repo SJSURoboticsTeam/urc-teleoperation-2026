@@ -113,8 +113,10 @@ export default function TopAppBar({
   return (
     <>
       <AppBar
+        data-version-warning-accessible
         sx={{
           bgcolor: import.meta.env.MODE === "prod" ? orange[700] : undefined,
+          zIndex: (theme) => theme.zIndex.appBar + 1,
         }}
       >
         <Toolbar>
@@ -266,7 +268,7 @@ export default function TopAppBar({
         </Toolbar>
       </AppBar>
       {/* Drawer for side panel comopnents */}
-      <MenuPane 
+      <MenuPane
         drawerOpen={drawerOpen}
         toggleDrawer={toggleDrawer}
         navigate={navigate}
