@@ -115,13 +115,29 @@ def register_drive_events(sio, serial_ports, drive_command_lock, drive_state=Non
             print(f'Error in driveHoming: {e}')
 
 
+# A CANUSB frame is "t", three id characters and one DLC character, then
+# two hex characters for each data byte the DLC counts.
+CAN_HEADER_LEN = 5
+
+
 def _parse_velocities(string_data):
     """Return x, y and rotational velocity from a CANUSB velocity frame.
 
     Each is a big-endian signed 16-bit value in the first six data bytes,
     still fixed-point. Rotation is exactly four hex digits: a command ack
     carries a seventh byte (module_conflicts) that is not part of it.
+
+    Returns None when the frame is shorter than its own DLC promises. A
+    read that times out mid-frame returns only what arrived, and the
+    missing fields would otherwise decode as zero and be published as a
+    real measurement of the rover sitting still. The UART parser rejects
+    short payloads the same way.
     """
+    dlc = int(string_data[CAN_HEADER_LEN - 1], 16)
+    if dlc < 6 or len(string_data) < CAN_HEADER_LEN + dlc * 2:
+        print(f"Ignored truncated velocity frame: {string_data!r}")
+        return None
+
     return tuple(
         int.from_bytes(bytes.fromhex(string_data[start:start + 4]), "big", signed=True)
         for start in (5, 9, 13)
@@ -173,7 +189,10 @@ async def parse_drive_data(data, serial_ports):
         address = string_data[1:4]
 
         if address == drive_receive_ID['SET_VELOCITIES_RESPONSE']:
-            x_vel, y_vel, rot_vel = _parse_velocities(string_data)
+            parsed = _parse_velocities(string_data)
+            if parsed is None:
+                return
+            x_vel, y_vel, rot_vel = parsed
 
             # Firmware sends two different replies on this id, told apart by
             # length: 7 bytes acknowledges our command by echoing it back, and
@@ -211,7 +230,10 @@ async def parse_drive_data(data, serial_ports):
             }
 
         elif address == drive_receive_ID['RETURN_ESTIMATED_CHASSIS_VELOCITIES']:
-            x_vel, y_vel, rot_vel = _parse_velocities(string_data)
+            parsed = _parse_velocities(string_data)
+            if parsed is None:
+                return
+            x_vel, y_vel, rot_vel = parsed
 
             print(f"est x vel: {x_vel} \nest y vel: {y_vel} \nest rot vel {rot_vel}")
 
