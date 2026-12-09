@@ -15,6 +15,7 @@ import SplitView from "./SplitView";
 // Context imports
 import ArmCommandProvider from "../providers/ArmCommandProvider";
 import DriveCommandProvider from "../providers/DriveCommandProvider";
+import DriveFeedbackProvider from "../providers/DriveFeedbackProvider";
 import MastCommandProvider from "../providers/MastCommandProvider";
 import GamepadProvider from "../providers/GamepadProvider";
 import GPSProvider from "../providers/GPSProvider";
@@ -24,14 +25,17 @@ import PeripheralProvider from "../providers/PeripheralProvider";
 import {useSnackbar } from "notistack";
 import SerialProvider from "../providers/SerialProvider";
 import MetricsProvider from "../providers/MetricsProvider";
-import DriveFeedbackProvider from "../providers/DriveFeedbackProvider";
 import VideoProvider from "../providers/VideoProvider";
 import DriveControlProvider from "../providers/DriveControlProvider";
 import ScienceProvider from "../providers/ScienceProvider";
 import DemoPopup from "../components/ui/DemoPane";
 import SoftStopBanner from "../components/ui/SoftStopBanner";
+import CompetitionTimerProvider from "../providers/CompetitionTimerProvider";
+import VersionWarning from "../components/socket.io/VersionWarning";
+import { useConnectionStatus } from "../contexts/ConnectionContext";
 
 function App() {
+  const { versions } = useConnectionStatus();
   // Global autonomy state so every view can react to it
   // Start in TELEOP mode on initial load
 
@@ -88,72 +92,79 @@ function App() {
       }}
     >
       {/* snackbar */}
-        <DemoPopup />
-        <SerialProvider>
-          <PeripheralProvider>
-            <GPSProvider>
-              <MetricsProvider>
-                <VideoProvider>
-                <AutonomyModeProvider>
-                  <SoftStopProvider>
-                    <ArmCommandProvider>
-                      <GamepadProvider>
-                        <DriveControlProvider>
-                        <ScienceProvider>
-                          <DriveCommandProvider>
-                            <DriveFeedbackProvider>
-                            <MastCommandProvider>
-                              <CssBaseline />
-                              {/* Normalizes styles */}
-                              <TopAppBar
-                                selectedElements={selectedElements}
-                                setSelectedElements={setSelectedElements}
-                                addSnackbarMessage={addSnackbarMessage}
-                                showbottbar={showbottbar}
-                                setshowbottbar={setshowbottbar}
-                              />
+                <DemoPopup />
 
-                              <BottomAppBar
-                                selectedElements={selectedElements}
-                                setSelectedElements={setSelectedElements}
-                                addSnackbarMessage={addSnackbarMessage}
-                                showbottbar={showbottbar}
-                                setshowbottbar={setshowbottbar}
-                              />
+                <CompetitionTimerProvider>
+                  <SerialProvider>
+                    <PeripheralProvider>
+                      <GPSProvider>
+                        <MetricsProvider>
+                          <VideoProvider>
+                            <AutonomyModeProvider>
+                              <SoftStopProvider>
+                                <ArmCommandProvider>
+                                  <GamepadProvider>
+                                    <DriveControlProvider>
+                                      <ScienceProvider>
+                                        <DriveCommandProvider>
+                                          <DriveFeedbackProvider>
+                                          <MastCommandProvider>
+                                            <CssBaseline />
 
-                              <Box
-                                component="main"
-                                sx={{
-                                  flexGrow: 1,
-                                  p: 2,
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  overflow: "hidden",
-                                  minHeight: 0,
-                                  marginTop: "55px",
-                                  marginBottom: showbottbar ? "50px" : "0px",
-                                }}
-                              >
-                                <SoftStopBanner />
-                                <SplitView selectedElements={selectedElements}>
-                                  {/* we pass all these elements as "children" into SplitView */}
-                                  <Outlet />
-                                </SplitView>
-                              </Box>
-                            </MastCommandProvider>
-                            </DriveFeedbackProvider>
-                          </DriveCommandProvider>
-                        </ScienceProvider>
-                        </DriveControlProvider>
-                      </GamepadProvider>
-                    </ArmCommandProvider>
-                  </SoftStopProvider>
-                </AutonomyModeProvider>
-                </VideoProvider>
-              </MetricsProvider>
-            </GPSProvider>
-          </PeripheralProvider>
-        </SerialProvider>
+                                            <TopAppBar
+                                              selectedElements={selectedElements}
+                                              setSelectedElements={setSelectedElements}
+                                              addSnackbarMessage={addSnackbarMessage}
+                                              showbottbar={showbottbar}
+                                              setshowbottbar={setshowbottbar}
+                                            />
+
+                                            <BottomAppBar
+                                              selectedElements={selectedElements}
+                                              setSelectedElements={setSelectedElements}
+                                              addSnackbarMessage={addSnackbarMessage}
+                                              showbottbar={showbottbar}
+                                              setshowbottbar={setshowbottbar}
+                                            />
+
+                                            <Box
+                                              component="main"
+                                              sx={{
+                                                flexGrow: 1,
+                                                p: 2,
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                overflow: "hidden",
+                                                minHeight: 0,
+                                                marginTop: "55px",
+                                                marginBottom: showbottbar
+                                                  ? "50px"
+                                                  : "0px",
+                                              }}
+                                            >
+                                              <SoftStopBanner />
+                                              <SplitView
+                                                selectedElements={selectedElements}
+                                              >
+                                                <Outlet />
+                                              </SplitView>
+                                            </Box>
+                                          </MastCommandProvider>
+                                          </DriveFeedbackProvider>
+                                        </DriveCommandProvider>
+                                      </ScienceProvider>
+                                    </DriveControlProvider>
+                                  </GamepadProvider>
+                                </ArmCommandProvider>
+                              </SoftStopProvider>
+                            </AutonomyModeProvider>
+                          </VideoProvider>
+                        </MetricsProvider>
+                      </GPSProvider>
+                    </PeripheralProvider>
+                  </SerialProvider>
+                </CompetitionTimerProvider>
+      <VersionWarning versions={versions} />
     </Box>
   );
 }

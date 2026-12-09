@@ -7,12 +7,14 @@ import asyncio
 import signal
 import os
 import sys
+import subprocess
+from pathlib import Path
 
 from metrics import asyncsshloop, register_metric_events, cpuloop, send_fake_antenna_stats
 from gps import ZEDF9P, read_gps_data, send_fake_gps_data
 from shutdown import register_shutdown_commands
 from video import send_fake_video_stats, videoloop
-import sys, subprocess
+from competition_timer import CompetitionTimer, register_timer_events
 from notes import register_notes_events
 
 print("\033[0m----------------")
@@ -27,32 +29,38 @@ GPS_AUTO_ID = "1546:01A9"
 canIds_arr = []
 
 
-short_hash = "unknown"
-message = ""
-branch = "unknown"
+def read_git_version():
+    version = {"sha": None, "branch": None, "message": None}
+    try:
+        commit_result = subprocess.run(
+            ["git", "log", "-1", "--format=%H%n%s"],
+            cwd=Path(__file__).resolve().parent,
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=True,
+        )
+        sha, _, message = commit_result.stdout.strip().partition("\n")
+        version.update(sha=sha or None, message=message)
+        branch_result = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=Path(__file__).resolve().parent,
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=True,
+        )
+        version["branch"] = branch_result.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return version
 
-try:
-    commit_result = subprocess.run(
-        ["git", "log", "-1", "--pretty=format:%h %s"],
-        capture_output=True,
-        text=True,
-    )
 
-    if commit_result.returncode == 0:
-        short_hash, _, message = commit_result.stdout.strip().partition(" ")
+startup_git_version = read_git_version()
 
-    branch_result = subprocess.run(
-        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-        capture_output=True,
-        text=True,
-    )
-
-    if branch_result.returncode == 0:
-        branch = branch_result.stdout.strip()
-
-except OSError:
-    pass
-
+short_hash = (startup_git_version["sha"] or "unknown")[:8]
+branch = startup_git_version["branch"] or "unknown"
+message = startup_git_version["message"] or ""
 print(f"\033[1m\033[94m[{short_hash}] [{branch}] {message}\033[0m")
 
 
@@ -103,6 +111,8 @@ sio = socketio.AsyncServer(async_mode='asgi', cors_allowed_origins='*',allow_upg
 #     'password': 'admin',
 # })
 app = socketio.ASGIApp(sio)
+
+competition_timer = CompetitionTimer()
 
 # =================== Robot Client Setup ===================
 
@@ -228,6 +238,14 @@ video_task_started = False
 register_metric_events(sio)
 register_notes_events(sio)
 register_shutdown_commands(sio)
+register_timer_events(sio, competition_timer)
+
+
+@sio.on("getVersion")
+async def get_version(sid):
+    return startup_git_version
+
+
 # =================== Start Server ===================
 
 @sio.event
@@ -240,6 +258,13 @@ async def connect(sid,environ):
     global video_task_started
     # Ensure we log connection and keep metrics' client count in sync
     print(f"Client connected (py_server): {sid}")
+
+    await sio.emit(
+        "competitionTimerUpdated",
+        competition_timer.get_state(),
+        to=sid,
+    )
+
     try:
         metrics.numClients += 1
     except Exception:
