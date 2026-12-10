@@ -15,6 +15,7 @@ import SplitView from "./SplitView";
 // Context imports
 import ArmCommandProvider from "../providers/ArmCommandProvider";
 import DriveCommandProvider from "../providers/DriveCommandProvider";
+import DriveFeedbackProvider from "../providers/DriveFeedbackProvider";
 import MastCommandProvider from "../providers/MastCommandProvider";
 import GamepadProvider from "../providers/GamepadProvider";
 import GPSProvider from "../providers/GPSProvider";
@@ -106,6 +107,7 @@ function App() {
                                     <DriveControlProvider>
                                       <ScienceProvider>
                                         <DriveCommandProvider>
+                                          <DriveFeedbackProvider>
                                           <MastCommandProvider>
                                             <CssBaseline />
 
@@ -148,6 +150,7 @@ function App() {
                                               </SplitView>
                                             </Box>
                                           </MastCommandProvider>
+                                          </DriveFeedbackProvider>
                                         </DriveCommandProvider>
                                       </ScienceProvider>
                                     </DriveControlProvider>

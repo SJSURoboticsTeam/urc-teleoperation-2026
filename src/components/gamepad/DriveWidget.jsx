@@ -20,10 +20,86 @@ import HourglassBottomIcon from "@mui/icons-material/HourglassBottom";
 import { useDriveCommands } from "../../contexts/DriveCommandContext.jsx";
 import { useMastCommands } from "../../contexts/MastCommandContext.jsx";
 import { useConnectedGamepads } from "../../contexts/GamepadContext.jsx";
+import { useDriveFeedback } from "../../contexts/DriveFeedbackContext.jsx";
 
 const HEADER_HEIGHT = 56;
 
-export default function DriveManualInput({ controlsLocked = false, driveLocked = false }) {
+const DIVERGENCE_MIN_COMMAND = 0.2;   // ignore noise around a standstill
+const DIVERGENCE_RATIO = 0.5;         // actual below half of commanded is suspect
+
+function formatValue(value) {
+  // Actual is null until the rover reports; null.toFixed() would throw.
+  return Number.isFinite(value) ? value.toFixed(1) : "--";
+}
+
+function isDiverged(commanded, actual) {
+  if (!Number.isFinite(commanded) || !Number.isFinite(actual)) return false;
+  if (Math.abs(commanded) < DIVERGENCE_MIN_COMMAND) return false;
+  return Math.abs(actual) < Math.abs(commanded) * DIVERGENCE_RATIO;
+}
+
+// With a controller attached the axes are the live command and update every
+// frame. Without one nothing drives them, so fall back to what the backend
+// says it last accepted - otherwise the top row would read 0.0 while the
+// rover is plainly moving (and the --offline simulator drives itself).
+function localOr(axisValue, reportedValue) {
+  return Number.isFinite(axisValue) && axisValue !== 0 ? axisValue : reportedValue;
+}
+
+// Module scope on purpose: defined inside the parent it remounts every render.
+//
+// Two numbers per box. The top one is local: the controller axis as the
+// browser sees it this frame, so it tracks the stick with no round trip. The
+// bottom one is the rover's measurement, which costs a full command -> CAN ->
+// feedback -> socket trip and therefore always trails.
+//
+// They are labelled rather than both called "commanded" because the local
+// value is the stick position, not proof that anything was transmitted.
+function VelocityItem({ local, actual, label, dimmed }) {
+  const diverged = isDiverged(local, actual);
+
+  return (
+    <Box
+      sx={{ display: "flex", flexDirection: "column", alignItems: "center" }}
+    >
+      <Box
+        sx={{
+          width: 86,
+          height: 54,
+          border: "2px solid",
+          borderColor: diverged ? "error.main" : "black",
+          backgroundColor: diverged ? "#fdecea" : "transparent",
+          borderRadius: 2,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          opacity: dimmed ? 0.55 : 1,
+        }}
+      >
+        <Typography sx={{ fontSize: "1.25rem", lineHeight: 1.0, fontWeight: 700 }}>
+          {formatValue(local)}
+        </Typography>
+        <Typography
+          color={diverged ? "error.dark" : "success.main"}
+          sx={{ fontSize: "1rem", lineHeight: 1.0, fontWeight: 600 }}
+        >
+          {formatValue(actual)}
+        </Typography>
+      </Box>
+
+      <Typography sx={{ fontSize: "0.9rem", marginTop: 0.25 }}>
+        {label}
+      </Typography>
+    </Box>
+  );
+}
+
+
+export default function DriveManualInput({
+  controlsLocked = false,
+  driveLocked = false,
+}) {
   // Server connection status
 
   // Use centralized robot connection state to control drive features
@@ -35,6 +111,7 @@ export default function DriveManualInput({ controlsLocked = false, driveLocked =
   const [connectedGamepads] = useConnectedGamepads();
   const driveConnectedOne = connectedGamepads.drive;
 
+  const { measured, reportedCommand, velocitiesFresh } = useDriveFeedback();
   const [driveCommands, setDriveCommands] = useDriveCommands();
   const {
     sidewaysVelocity,
@@ -179,34 +256,6 @@ export default function DriveManualInput({ controlsLocked = false, driveLocked =
     }));
   };
 
-  const VelocityItem = ({ value, label, locked }) => (
-    <Box
-      sx={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-      }}
-    >
-      <Box
-        sx={{
-          width: 75,
-          height: 50,
-          border: "2px solid black",
-          borderRadius: 2,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          opacity: locked ? 0.55 : 1,
-        }}
-      >
-        <Typography variant="body1">{value}</Typography>
-      </Box>
-
-      <Typography variant="body2" sx={{ marginTop: 0.5 }}>
-        {label}
-      </Typography>
-    </Box>
-  );
 
   return (
     <Box sx={{ display: "flex", justifyContent: "center" }}>
@@ -264,15 +313,26 @@ export default function DriveManualInput({ controlsLocked = false, driveLocked =
               display: "flex",
               justifyContent: "center",
               alignItems: "center",
-              gap: 2,
+              gap: 1.25,
             }}
           >
-            <VelocityItem value={forwardsVelocity.toFixed(1)} label="X Vel" locked={driveLocked} />
-            <VelocityItem value={sidewaysVelocity.toFixed(1)} label="Y Vel" locked={driveLocked} />
             <VelocityItem
-              value={rotationalVelocity.toFixed(1)}
+              local={localOr(forwardsVelocity, reportedCommand.xVel)}
+              actual={velocitiesFresh ? measured.xVel : null}
+              label="X Vel"
+              dimmed={controlsLocked || driveLocked}
+            />
+            <VelocityItem
+              local={localOr(sidewaysVelocity, reportedCommand.yVel)}
+              actual={velocitiesFresh ? measured.yVel : null}
+              label="Y Vel"
+              dimmed={controlsLocked || driveLocked}
+            />
+            <VelocityItem
+              local={localOr(rotationalVelocity, reportedCommand.rotVel)}
+              actual={velocitiesFresh ? measured.rotVel : null}
               label="Rotational"
-              locked={driveLocked}
+              dimmed={controlsLocked || driveLocked}
             />
           </Box>
           <Box
@@ -355,12 +415,12 @@ export default function DriveManualInput({ controlsLocked = false, driveLocked =
               display: "flex",
               justifyContent: "center",
               alignItems: "center",
-              gap: 2,
+              gap: 1.25,
             }}
           >
-            <VelocityItem value={panX} label="Mast W" locked={controlsLocked} />
-            <VelocityItem value={panY} label="Mast H" locked={controlsLocked} />
-            <VelocityItem value={wheels_x} label="Wheels" locked={controlsLocked} />
+            <VelocityItem local={panX} actual={null} label="Mast W" dimmed={controlsLocked} />
+            <VelocityItem local={panY} actual={null} label="Mast H" dimmed={controlsLocked} />
+            <VelocityItem local={wheels_x} actual={null} label="Wheels" dimmed={controlsLocked} />
           </Box>
           <Box
             sx={{
