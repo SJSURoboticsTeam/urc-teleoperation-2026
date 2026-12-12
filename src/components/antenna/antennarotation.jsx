@@ -24,34 +24,23 @@ export default function AntennaRotation({
   setOpenPane,
   openUp = false,
 }) {
-  const { enqueueSnackbar, closeSnackbar } = useSnackbar();
-  const {
-    robotCoordinates,
-    baseCoordinates,
-    robotSignalDiff,
-    baseSignalDiff,
-    trailPoints,
-    trailReady,
-    isRecording,
-    hasUnsavedTrail,
-    startRecording,
-    stopRecording,
-    clearTrail,
-    pois,
-    addPoi,
-    renamePoi,
-    removePoi,
-    replacePois,
-  } = useGPS();
+  const { enqueueSnackbar } = useSnackbar();
+  const { pois } = useGPS();
 
   const { baseConnected } = useConnectionStatus();
   const [data, setData] = useState({
     txon: false,
-    waypointName: "",
+    waypointId: "",
     manualAngle: 0,
     mode: "off",
     loading: true,
   });
+
+  // Backend aims at these coordinates; it keeps them even if the POI is later edited.
+  const waypointPayload = (id) => {
+    const poi = pois.find((p) => p.id === id);
+    return poi ? { id: poi.id, latitude: poi.lat, longitude: poi.long } : null;
+  };
 
   const updateAntennaSettings = (value, key) => {
     // update array & send over network
@@ -62,8 +51,7 @@ export default function AntennaRotation({
       txon: updatedData.txon,
       mode: updatedData.mode,
       manualAngle: updatedData.manualAngle,
-      manualLat: pois[data.waypointName].lat,
-      manaulLong:pois[data.waypointName].long,
+      waypoint: waypointPayload(updatedData.waypointId),
     };
     console.log(payload);
     basesocket.emit("setAntennaSettings", payload, (response) => {
@@ -109,6 +97,7 @@ export default function AntennaRotation({
           txon: data["txon"],
           mode: data["mode"],
           manualAngle: data["manualAngle"],
+          waypointId: data["waypoint"]?.id ?? "",
           loading: false,
         }));
       });
@@ -235,9 +224,14 @@ export default function AntennaRotation({
                   />
                   <Select
                     size="small"
-                    value={data.waypointName}
+                    // fall back to empty if the selected POI was deleted
+                    value={
+                      pois.some((poi) => poi.id === data.waypointId)
+                        ? data.waypointId
+                        : ""
+                    }
                     onChange={(event) =>
-                      updateAntennaSettings(event.target.value, "waypointName")
+                      updateAntennaSettings(event.target.value, "waypointId")
                     }
                     disabled={data.mode != "waypoint" || data.loading}
                     displayEmpty
@@ -248,7 +242,7 @@ export default function AntennaRotation({
                       Select...
                     </MenuItem>
                     {pois.map((poi) => (
-                      <MenuItem key={poi.id} value={poi.name}>
+                      <MenuItem key={poi.id} value={poi.id}>
                         {poi.name}
                       </MenuItem>
                     ))}

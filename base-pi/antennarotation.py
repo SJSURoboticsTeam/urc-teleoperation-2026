@@ -1,6 +1,8 @@
 import asyncio
 from dataclasses import dataclass
+from typing import Optional
 import can_serial
+from gps import calculate_distance_and_heading
 
 
 IDs = {
@@ -13,47 +15,49 @@ class AntennaData:
     txon: bool = False
     mode: str = "off" # off, gps, angle, waypoint
     manualAngle: int = 0
-    waypointLat: float = 0
-    waypointLong: float = 0
+    waypoint: Optional[dict] = None # {"id", "latitude", "longitude"} of the selected POI
 
 antennadata = AntennaData()
 
-async def antennaloop(serial_ports, gps_heading):
+async def antennaloop(serial_ports, gps_state):
     print("Starting loop")
     while True:
         # only run if txon enabled, otherwise user can pulse it
         if(antennadata.txon):
-            await antennasend(serial_ports, gps_heading)
+            await antennasend(serial_ports, gps_state)
         await asyncio.sleep(0.20)
 
 
-async def antennasend(serial_ports, gps_heading):
+def target_heading(gps_state, target):
+    """Bearing in degrees from the base station to target, or None if either position is unknown."""
+    base = gps_state.get("base")
+    if base is None or target is None:
+        return None
+    return calculate_distance_and_heading(base, target)[1]
+
+
+async def antennasend(serial_ports, gps_state):
     """Sends the messages to the antenna,using a status byte and then the angle in hundredths in little-endian order"""
     angle = 0.0 # actual angle
     status = 0 # 0=off, 1=on
     if antennadata.mode == "off":
         print("ANTENNA MODE: OFF")
-        status = 0
-        angle = 0
     elif antennadata.mode == "angle":
         print("ANTENNA MODE: ANGLE of " + str(antennadata.manualAngle))
         status = 1
         angle = antennadata.manualAngle
-    elif antennadata.mode == "gps":
-        if(gps_heading != None):
-            print("ANTENNA MODE: GPS, heading of " + str(round(gps_heading["headingDegrees"], 2)))
+    elif antennadata.mode in ("gps", "waypoint"):
+        # gps tracks the rover, waypoint tracks the selected POI
+        target = gps_state.get("robot") if antennadata.mode == "gps" else antennadata.waypoint
+        heading = target_heading(gps_state, target)
+        if heading is not None:
+            print(f"ANTENNA MODE: {antennadata.mode.upper()}, heading of {round(heading, 2)}")
             status = 1
-            angle = gps_heading["headingDegrees"]
+            angle = heading
         else:
-            print("ANTENNA: GPS DATA IS NULL")
-            status = 0
-            angle = 0
-    elif antennadata.mode == "waypoint":
-        if(antennadata.waypointLong != None and antennadata.waypointLat != None)
+            print(f"ANTENNA MODE: {antennadata.mode.upper()}, base or target position unknown")
     else:
         print("ANTENNA ERROR")
-        status = 0
-        angle = 0
     try:
         adjustedAngle = int(angle * 100)
         status_hex = status.to_bytes(1, 'big', signed=True).hex()
@@ -66,7 +70,7 @@ async def antennasend(serial_ports, gps_heading):
     except Exception as e:
             print(f'Error in antenna command: {e}')
 
-def register_antenna_events(sio, serial_ports, gps_heading):
+def register_antenna_events(sio, serial_ports, gps_state):
     """Register metrics-related socket.io handlers.
 
     `sio` is expected to be a `socketio.AsyncServer` (async handlers are supported).
@@ -80,12 +84,13 @@ def register_antenna_events(sio, serial_ports, gps_heading):
             'txon' : antennadata.txon,
             'mode' : antennadata.mode,
             'manualAngle' : antennadata.manualAngle,
+            'waypoint' : antennadata.waypoint,
             }
         return data
 
     @sio.event
     async def antennaPulse(sid):
-        await antennasend(serial_ports, gps_heading)
+        await antennasend(serial_ports, gps_state)
         return "OK"
     
 
@@ -95,8 +100,7 @@ def register_antenna_events(sio, serial_ports, gps_heading):
         antennadata.txon = payload["txon"]
         antennadata.mode = payload["mode"]
         antennadata.manualAngle=int(payload["manualAngle"])
-        antennadata.waypointLat = payload["manualLat"]
-        antennadata.waypointLong = payload["manualLong"]
+        antennadata.waypoint = payload.get("waypoint")
         print("ANTENNA SETTINGS SYNCED")
         return "OK"
 

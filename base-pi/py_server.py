@@ -24,8 +24,7 @@ serial_ports = {
     "antenna": {"port": None, "id": "disconnect", "status_event": asyncio.Event(), "lock": asyncio.Lock()},
     "gps": {"port": None, "id": "disconnect", "lock": asyncio.Lock()},
 }
-gps_state = {"robot": None}
-gps_heading = {"distanceMeters": None, "headingDegrees": None}
+gps_state = {"robot": None, "base": None}
 
 GPS_AUTO_ID = "1546:01A9"
 
@@ -243,7 +242,7 @@ register_metric_events(sio)
 register_notes_events(sio)
 register_shutdown_commands(sio)
 register_timer_events(sio, competition_timer)
-register_antenna_events(sio, serial_ports, gps_heading)
+register_antenna_events(sio, serial_ports, gps_state)
 
 
 @sio.on("getVersion")
@@ -292,15 +291,15 @@ async def connect(sid,environ):
     if not gps_task_started:
         gps_task_started = True
         if offline:
-            sio.start_background_task(send_fake_gps_data, sio, gps_state,gps_heading)
+            sio.start_background_task(send_fake_gps_data, sio, gps_state)
         else:
-            sio.start_background_task(read_gps_data, serial_ports, sio, gps_state,gps_heading)
+            sio.start_background_task(read_gps_data, serial_ports, sio, gps_state)
     if not cpu_started:
         cpu_started = True
         sio.start_background_task(cpuloop,sio)
     if not antenna_started:
         antenna_started = True
-        sio.start_background_task(antennaloop,serial_ports, gps_heading)
+        sio.start_background_task(antennaloop, serial_ports, gps_state)
         sio.start_background_task(send_antenna_status_request, serial_ports, sio)
         sio.start_background_task(read_antenna_can_loop, serial_ports)
     if not video_task_started:
