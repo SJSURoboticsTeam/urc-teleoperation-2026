@@ -53,6 +53,8 @@ def calculate_distance_and_heading(start, end):
 
 
 def add_distance_and_heading(data, gps_state):
+    # Remember the base position so the antenna can aim at the rover or a waypoint.
+    gps_state["base"] = {"latitude": data["latitude"], "longitude": data["longitude"]}
     robot_position = gps_state.get("robot")
     if robot_position:
         data["distanceMeters"], data["headingDegrees"] = calculate_distance_and_heading(
