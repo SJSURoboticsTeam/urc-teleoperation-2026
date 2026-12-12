@@ -15,7 +15,7 @@ from gps import ZEDF9P, read_gps_data, send_fake_gps_data
 from shutdown import register_shutdown_commands
 from video import send_fake_video_stats, videoloop
 from competition_timer import CompetitionTimer, register_timer_events
-from antennarotation import register_antenna_events, antennaloop, send_antenna_status_request, read_antenna_can_loop
+from antennarotation import register_antenna_events, antennaloop, CAN_antenna_status_request, read_antenna_can_loop
 import sys, subprocess
 from notes import register_notes_events
 
@@ -299,8 +299,8 @@ async def connect(sid,environ):
         sio.start_background_task(cpuloop,sio)
     if not antenna_started:
         antenna_started = True
-        sio.start_background_task(antennaloop, serial_ports, gps_state)
-        sio.start_background_task(send_antenna_status_request, serial_ports, sio)
+        sio.start_background_task(antennaloop, serial_ports, gps_state, sio)
+        sio.start_background_task(CAN_antenna_status_request, serial_ports, sio)
         sio.start_background_task(read_antenna_can_loop, serial_ports)
     if not video_task_started:
         video_task_started = True

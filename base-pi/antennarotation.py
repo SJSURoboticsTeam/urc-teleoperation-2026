@@ -17,14 +17,23 @@ class AntennaData:
     manualAngle: int = 0
     waypoint: Optional[dict] = None # {"id", "latitude", "longitude"} of the selected POI
 
-antennadata = AntennaData()
+@dataclass
+class AntennaLocation:
+    status: str = "OFFLINE"
+    targetAngle: float = 0
+    currentAngle: float = 0
 
-async def antennaloop(serial_ports, gps_state):
+antennadata = AntennaData()
+antennalocation = AntennaLocation()
+
+async def antennaloop(serial_ports, gps_state, sio):
     print("Starting loop")
     while True:
         # only run if txon enabled, otherwise user can pulse it
         if(antennadata.txon):
             await antennasend(serial_ports, gps_state)
+        await status_msg_loop(sio)
+        #print(antennalocation.targetAngle)
         await asyncio.sleep(0.20)
 
 
@@ -66,9 +75,21 @@ async def antennasend(serial_ports, gps_state):
                 f't{IDs["SEND_ANGLE"]}4'
                 f'{status_hex}{angle_hex}\r'
             )
+        antennalocation.targetAngle = round(angle,2)
         await asyncio.to_thread(serial_ports["antenna"]["port"].write, can_msg.encode())
     except Exception as e:
             print(f'Error in antenna command: {e}')
+
+
+async def status_msg_loop(sio):
+    """Send back to the server the current angles as per the loop above"""
+    data = {
+    'status': antennalocation.status,
+    'current': antennalocation.currentAngle,
+    'target': antennalocation.targetAngle
+}
+    await sio.emit("antennaRotationStatus", data)
+
 
 def register_antenna_events(sio, serial_ports, gps_state):
     """Register metrics-related socket.io handlers.
@@ -168,16 +189,20 @@ async def parse_antenna_data(data, serial_ports):
             decoded_bytes = bytes.fromhex(decoded_hex)
             encoded_angle = int.from_bytes(decoded_bytes, byteorder="little")
             angle = encoded_angle / 100.0
+            antennalocation.currentAngle = round(angle,2)
 
             status_flag = int(string_data[5:7])
             print("Status flag: " + str(status_flag))
             if(status_flag == 0):
                 print("ANTENNA ERROR, at " + str(angle))
+                antennalocation.status = "ERROR"
             else:
                 if(status_flag == 1):
                     print("Idle, at " + str(angle))
+                    antennalocation.status = "IDLE"
                 elif(status_flag == 2):
-                    print("Homing, at " + str(angle))
+                    print("MOVING, at " + str(angle))
+                    antennalocation.status = "MOVING"
 
     except Exception as e:
         print(f'Error parsing drive data: {e}')
@@ -185,7 +210,7 @@ async def parse_antenna_data(data, serial_ports):
 
     # Then once in a while send the F command to see if there are any errors (e.g. each 500-1000mS or if you get an error back from the CAN232). 
 # If you get to many errors back after sending commands to the unit, send 2-3 [CR] to empty the buffer
-async def send_antenna_status_request(serial_ports, sio):
+async def CAN_antenna_status_request(serial_ports, sio):
     """Continuously query the CAN adapter and report outage state changes."""
     active_antenna = None
     overload_reported = False

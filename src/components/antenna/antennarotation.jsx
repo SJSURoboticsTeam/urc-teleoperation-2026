@@ -35,6 +35,30 @@ export default function AntennaRotation({
     mode: "off",
     loading: true,
   });
+  const [status, setStatus] = useState({
+    status: "GOOD",
+    current: 0,
+    target: 0
+  })
+
+  // robot
+  useEffect(() => {
+    const handler = (data) => {
+      //console.log("antenna data:", data);
+      setStatus({
+        status: data.status,
+        current: data.current,
+        target: data.target,
+      });
+    };
+
+    basesocket.on("antennaRotationStatus", handler);
+
+    return () => {
+      basesocket.off("antennaRotationStatus", handler); // cleanup so no duplicate listeners
+    };
+  }, []);
+
 
   // Backend aims at these coordinates; it keeps them even if the POI is later edited.
   const waypointPayload = (id) => {
@@ -176,9 +200,9 @@ export default function AntennaRotation({
               Target
             </Typography>
 
-            <Typography sx={{ color: "black" }}>IDLE</Typography>
-            <Typography sx={{ color: "black" }}>0°</Typography>
-            <Typography sx={{ color: "black" }}>0°</Typography>
+            <Typography sx={{ color: "black" }}>{status.status}</Typography>
+            <Typography sx={{ color: "black" }}>{status.current}°</Typography>
+            <Typography sx={{ color: "black" }}>{status.target}°</Typography>
           </Box>
           <Box sx={{ display: "flex", flexDirection: "row", ml: 1, mb: 1 }}>
             <FormControl>
