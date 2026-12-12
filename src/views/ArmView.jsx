@@ -295,6 +295,16 @@ export default function ArmView() {
     pulseTx();
   };
 
+  // When sliders are used, update armCommands state.
+  const handleSliderChange = (key, value) => {
+    if (controlsLocked) return;
+
+    setArmCommands((prev) => ({
+      ...prev,
+      [key]: Number(value),
+    }));
+  };
+
   const handleHoming = () => {
     if (
       controlsLocked ||
@@ -305,32 +315,26 @@ export default function ArmView() {
     }
 
     const wasAutoTx = txon;
-      if (wasAutoTx) settxon(false);
+    if (wasAutoTx) settxon(false);
 
-      robotsocket.emit("armHoming", (result) => {
-        if (result !== "OK") {
-          if (wasAutoTx) settxon(true);
-          return;
-        }
+    robotsocket.emit("armHoming", (result) => {
+      if (result !== "OK") {
+        if (wasAutoTx) settxon(true);
+        return;
+      }
 
-        if (wasAutoTx) {
-          const defaults = { ...ARM_DEFAULTS };
-          armCommandsRef.current = defaults;
-          prevArmCommandsRef.current = defaults;
-          prevDisplayCommandsRef.current = defaults;
-          setArmCommands(defaults);
-        }
-      });
+      if (wasAutoTx) {
+        const defaults = { ...ARM_DEFAULTS };
+        armCommandsRef.current = defaults;
+        prevArmCommandsRef.current = defaults;
+        prevDisplayCommandsRef.current = defaults;
+        setArmCommands(defaults);
+      }
+    });
   };
 
-  // When sliders are used, update armCommands state.
-  const handleSliderChange = (key, value) => {
-    if (controlsLocked) return;
-
-    setArmCommands((prev) => ({
-      ...prev,
-      [key]: Number(value),
-    }));
+  const handleHomingCancel = () => {
+    robotsocket.emit("resetArmHoming");
   };
 
   // Highlight joints whose displayed values changed recently.
@@ -547,6 +551,15 @@ export default function ArmView() {
           >
             {homingActive ? "HOMING..." : "HOMING"}
           </Button>
+
+          {homingActive && 
+            <Button
+              variant="contained"
+              onClick={handleHomingCancel}
+            >
+              CANCEL/RESET HOMING
+            </Button>
+          }
         </Box>
 
           <Box

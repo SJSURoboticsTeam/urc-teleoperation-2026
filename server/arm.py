@@ -718,6 +718,23 @@ def register_arm_events(sio, serial_ports):
     async def getArmHomingState(sid):
         return {"active": is_arm_homing()}
 
+    @sio.event
+    async def resetArmHoming(sid):
+        global _arm_homing_active, _arm_homing_poll_task
+
+        if not _arm_homing_active:
+            return "ERROR"
+
+        _arm_homing_active = False
+
+        if _arm_homing_poll_task is not None:
+            _arm_homing_poll_task.cancel()
+            _arm_homing_poll_task = None
+
+        await sio.emit("armHomingState", {"active": False})
+
+        return "OK"
+
 async def request_arm_position_loop(serial_ports):
     """
     Periodically request servo position for all enabled joints
