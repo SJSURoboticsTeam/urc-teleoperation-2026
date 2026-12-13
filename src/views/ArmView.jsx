@@ -333,34 +333,6 @@ export default function ArmView() {
     }));
   };
 
-  const handleHoming = () => {
-    if (
-      controlsLocked ||
-      !serverConnected ||
-      servercanState.arm.state === "idle" 
-    ) {
-      return;
-    }
-
-    const wasAutoTx = txon;
-    if (wasAutoTx) settxon(false);
-
-    robotsocket.emit("armHoming", (result) => {
-      if (result !== "OK") {
-        if (wasAutoTx) settxon(true);
-        return;
-      }
-
-      if (wasAutoTx) {
-        const defaults = { ...ARM_DEFAULTS };
-        armCommandsRef.current = defaults;
-        prevArmCommandsRef.current = defaults;
-        prevDisplayCommandsRef.current = defaults;
-        setArmCommands(defaults);
-      }
-    });
-  };
-
   const handleHomingCancel = () => {
     robotsocket.emit("resetArmHoming");
   };
