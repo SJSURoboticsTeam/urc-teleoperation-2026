@@ -18,14 +18,13 @@ import RocketLaunchIcon from "@mui/icons-material/RocketLaunch";
 import HourglassBottomIcon from "@mui/icons-material/HourglassBottom";
 
 import { useDriveCommands } from "../../contexts/DriveCommandContext.jsx";
-import { useMastCommands } from "../../contexts/MastCommandContext.jsx";
 import { useConnectedGamepads } from "../../contexts/GamepadContext.jsx";
 import { useDriveFeedback } from "../../contexts/DriveFeedbackContext.jsx";
 
 const HEADER_HEIGHT = 56;
 
-const DIVERGENCE_MIN_COMMAND = 0.2;   // ignore noise around a standstill
-const DIVERGENCE_RATIO = 0.5;         // actual below half of commanded is suspect
+const DIVERGENCE_MIN_COMMAND = 0.2; // ignore noise around a standstill
+const DIVERGENCE_RATIO = 0.5; // actual below half of commanded is suspect
 
 function formatValue(value) {
   // Actual is null until the rover reports; null.toFixed() would throw.
@@ -43,7 +42,9 @@ function isDiverged(commanded, actual) {
 // says it last accepted - otherwise the top row would read 0.0 while the
 // rover is plainly moving (and the --offline simulator drives itself).
 function localOr(axisValue, reportedValue) {
-  return Number.isFinite(axisValue) && axisValue !== 0 ? axisValue : reportedValue;
+  return Number.isFinite(axisValue) && axisValue !== 0
+    ? axisValue
+    : reportedValue;
 }
 
 // Module scope on purpose: defined inside the parent it remounts every render.
@@ -77,7 +78,9 @@ function VelocityItem({ local, actual, label, dimmed }) {
           opacity: dimmed ? 0.55 : 1,
         }}
       >
-        <Typography sx={{ fontSize: "1.25rem", lineHeight: 1.0, fontWeight: 700 }}>
+        <Typography
+          sx={{ fontSize: "1.25rem", lineHeight: 1.0, fontWeight: 700 }}
+        >
           {formatValue(local)}
         </Typography>
         <Typography
@@ -94,7 +97,6 @@ function VelocityItem({ local, actual, label, dimmed }) {
     </Box>
   );
 }
-
 
 export default function DriveManualInput({
   controlsLocked = false,
@@ -120,27 +122,6 @@ export default function DriveManualInput({
     moduleConflicts,
     driveSpeed,
   } = driveCommands;
-
-  // Mast
-  const {mastCommands, setMastCommands, panAnglesRef} = useMastCommands();
-  const { px: panX, py: panY, wheels_x, panSpeed, setPanAngles } = mastCommands;
-
-  // refs update whenever mast panning changes
-  const panXRef = useRef(panX);
-  const panYRef = useRef(panY);
-  const wheelsXRef = useRef(wheels_x);
-
-  useEffect(() => {
-    panXRef.current = panX;
-  }, [panX]);
-
-  useEffect(() => {
-    panYRef.current = panY;
-  }, [panY]);
-
-  useEffect(() => {
-    wheelsXRef.current = wheels_x;
-  }, [wheels_x]);
 
   const driveCommandsRef = useRef(driveCommands);
 
@@ -176,45 +157,10 @@ export default function DriveManualInput({
     return () => clearInterval(interval);
   }, [driveLocked, serverConnected, driveConnectedOne, txon]);
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (
-        controlsLocked ||
-        !serverConnected ||
-        driveConnectedOne == null ||
-        !txon
-      ) {
-        return;
-      }
-
-      robotsocket.emit("mastCommands", {
-        xVel: panXRef.current,
-        yVel: panYRef.current,
-        wheels_x: wheelsXRef.current,
-      });
-    }, FrameRateConstant);
-
-    return () => clearInterval(interval);
-  }, [controlsLocked, serverConnected, driveConnectedOne, txon]);
-
   const handleHoming = () => {
     if (driveLocked || !serverConnected) return;
 
     robotsocket.emit("driveHoming");
-  };
-
-    const recenter = () => {
-    if (controlsLocked || driveConnectedOne == null) return;
-
-    panAnglesRef.current.px = 0;
-    panAnglesRef.current.py = 0;
-    panAnglesRef.current.wheelsx = 0;
-    setPanAngles((prev) => ({
-      ...prev,
-      px : 0,
-      py: 0,
-      wheelsx: 0
-    }))
   };
 
   const handleManualTx = () => {
@@ -230,12 +176,6 @@ export default function DriveManualInput({
         moduleConflicts: Number(moduleConflicts),
       });
     }
-
-    robotsocket.emit("mastCommands", {
-      xVel: panX,
-      yVel: panY,
-      wheels_x: wheels_x,
-    });
   };
 
   const handleDriveSpeedChange = (_, value) => {
@@ -246,16 +186,6 @@ export default function DriveManualInput({
       driveSpeed: value,
     }));
   };
-
-  const handlePanSpeedChange = (_, value) => {
-    if (controlsLocked) return;
-
-    setMastCommands((prev) => ({
-      ...prev,
-      panSpeed: value,
-    }));
-  };
-
 
   return (
     <Box sx={{ display: "flex", justifyContent: "center" }}>
@@ -288,7 +218,11 @@ export default function DriveManualInput({
             <Stack
               spacing={2}
               direction="row"
-              sx={{ alignItems: "center", mb: 1, opacity: driveLocked ? 0.65 : 1 }}
+              sx={{
+                alignItems: "center",
+                mb: 1,
+                opacity: driveLocked ? 0.65 : 1,
+              }}
             >
               <HourglassBottomIcon sx={{ fontSize: 30 }} />
               <Slider
@@ -387,26 +321,7 @@ export default function DriveManualInput({
               justifyContent: "center",
             }}
           >
-            <Stack
-              spacing={2}
-              direction="row"
-              sx={{ alignItems: "center", mb: 1 }}
-            >
-              <HourglassBottomIcon sx={{ fontSize: 30 }} />
-              <Slider
-                step={10}
-                marks
-                value={panSpeed}
-                onChange={handlePanSpeedChange}
-                min={10}
-                max={100}
-                valueLabelDisplay="auto"
-                valueLabelFormat={(value) => `Pan Speed: ${value}`}
-                sx={{ width: 150 }}
-                disabled={controlsLocked}
-              />
-              <RocketLaunchIcon sx={{ fontSize: 30 }} />
-            </Stack>
+            Placeholder
           </Box>
 
           <Box
@@ -418,9 +333,7 @@ export default function DriveManualInput({
               gap: 1.25,
             }}
           >
-            <VelocityItem local={panX} actual={null} label="Mast W" dimmed={controlsLocked} />
-            <VelocityItem local={panY} actual={null} label="Mast H" dimmed={controlsLocked} />
-            <VelocityItem local={wheels_x} actual={null} label="Wheels" dimmed={controlsLocked} />
+            Placeholder
           </Box>
           <Box
             sx={{
@@ -437,14 +350,6 @@ export default function DriveManualInput({
               disabled={driveLocked || !serverConnected}
             >
               Homing
-            </Button>
-            <Button
-              variant="contained"
-              onClick={recenter}
-              sx={{ whiteSpace: "nowrap" }}
-              disabled={controlsLocked || driveConnectedOne == null }
-            >
-              RECENTER
             </Button>
           </Box>
         </Box>
