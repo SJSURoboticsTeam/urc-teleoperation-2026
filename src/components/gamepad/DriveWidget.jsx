@@ -321,7 +321,7 @@ export default function DriveManualInput({
               justifyContent: "center",
             }}
           >
-            Placeholder
+            {/*Placeholder for top UI element*/}
           </Box>
 
           <Box
@@ -333,7 +333,7 @@ export default function DriveManualInput({
               gap: 1.25,
             }}
           >
-            Placeholder
+            {/*Placeholder for UI middle element*/}
           </Box>
           <Box
             sx={{

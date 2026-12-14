@@ -23,7 +23,6 @@ export default function ServoManager({
   openPane,
   setOpenPane,
   openUp = false,
-  controlsLocked = false,
 }) {
   // until we get a 4th servo with firmware wheels_x will be mapped to scout,
   // while wheels and mast will share the horizontal axis
@@ -35,9 +34,13 @@ export default function ServoManager({
   const panYRef = useRef(panY);
   const wheelsXRef = useRef(wheels_x);
 
-const isZero = () => {
-  return panX === 0 && panY === 0 && wheels_x === 0;
-};
+  // controlsLocked logic is here but is intentionally FALSE because servos should always operate.
+  const controlsLocked = false;
+
+  const isZero = () => {
+    // used for recenter button that lights up is an angle isn't zero
+    return panX === 0 && panY === 0 && wheels_x === 0;
+  };
 
   useEffect(() => {
     panXRef.current = panX;
@@ -113,46 +116,30 @@ const isZero = () => {
   const VelocityItem = ({ value, value2, label, locked }) => (
     <Box
       sx={{
-        // em units so the box grows and shrinks with its text
         fontSize: "1rem",
-        minWidth: "5.25em",
         width: "max-content",
         height: "2.5em",
         border: "0.125em solid white",
         borderRadius: "0.5em",
-        display: "flex",
+        display: "grid",
+        // Use the same width and gap for each signed angle, even in the two-angle badge.
+        gridTemplateColumns: "max-content",
+        gridAutoColumns: "3.5ch",
+        gridAutoFlow: "column",
+        columnGap: "0.5em",
         alignItems: "center",
-        justifyContent: "space-between",
-        gap: "0.5em",
+        justifyItems: "center",
         px: "0.75em",
         whiteSpace: "nowrap",
+        fontVariantNumeric: "tabular-nums",
         opacity: locked ? 0.55 : 1,
       }}
     >
       <Typography variant="caption">{label}</Typography>
-      {/* reserve room for 3-digit values (tabular-nums keeps digits a fixed width) */}
-      {/* flex: 1 fills the space right of the label. Two values use equal columns on
-            each side of the pipe so each number centers in its own half */}
-      <Box
-        sx={{
-          display: "grid",
-          gridTemplateColumns: value2 !== undefined ? "1fr auto 1fr" : "1fr",
-          alignItems: "center",
-          justifyItems: "center",
-          whiteSpace: "nowrap",
-          fontVariantNumeric: "tabular-nums",
-          flex: 1,
-          minWidth: value2 !== undefined ? "9ch" : "3ch",
-        }}
-      >
-        <Typography variant="body1">{value}</Typography>
-        {value2 !== undefined && (
-          <>
-            <Typography variant="body1">|</Typography>
-            <Typography variant="body1">{value2}</Typography>
-          </>
-        )}
-      </Box>
+      <Typography variant="body1">{value}</Typography>
+      {value2 !== undefined && (
+        <Typography variant="body1">{value2}</Typography>
+      )}
     </Box>
   );
 
@@ -176,7 +163,7 @@ const isZero = () => {
           sx={{
             display: "flex",
             justifyContent: "center",
-            gap: 2,
+            gap: 1,
           }}
         >
           <VelocityItem value={panX} value2={panY} label="Mast" />
