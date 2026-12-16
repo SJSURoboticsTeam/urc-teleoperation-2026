@@ -19,6 +19,10 @@ _last_wrist = {"pitch": 0.0, "roll": 0.0}
 _arm_homing_active = False
 _arm_homing_poll_task = None
 _arm_homing_seen = False
+_arm_homing_status = {
+    joint_name: "pending"
+    for joint_name in RECEIVE_ID_TO_JOINT.values()
+}
 
 def log_frame(direction, raw):
     """direction: 'TX' or 'RX'"""
@@ -540,7 +544,7 @@ def parse_arm_data(data, serial_ports):
         if frame_info["dlc"] == 2:
             payload = frame_info["payload_bytes"]
             if len(payload) == 2 and payload[0] == 0x29:
-                global _arm_homing_active, _arm_homing_seen
+                global _arm_homing_active, _arm_homing_seen, _arm_homing_status
 
                 joint_name = RECEIVE_ID_TO_JOINT[can_id]
                 action = payload[1]
@@ -548,9 +552,12 @@ def parse_arm_data(data, serial_ports):
 
                 if action == 2:  # 2 = homing
                     _arm_homing_seen = True
+                    _arm_homing_status[joint_name] = "homing"
+                elif _arm_homing_seen and action == 0:  
+                    _arm_homing_status[joint_name] = "complete"
 
                 all_joints_reported_not_homing = all(
-                    value is not None and value != 2
+                    _arm_homing_seen and value == 0
                     for value in _arm_active_action.values()
                 )
 
@@ -568,6 +575,7 @@ def parse_arm_data(data, serial_ports):
                     "type": "active_action",
                     "joint": joint_name,
                     "action": action,
+                    "status": _arm_homing_status[joint_name],
                 }
         # both ACK and position are DLC=4; route by Data[0]
         if frame_info["dlc"] == 4:
@@ -719,6 +727,10 @@ def register_arm_events(sio, serial_ports):
         return {"active": is_arm_homing()}
 
     @sio.event
+    async def getJointHomingState(sid):
+        return {"statuses": _arm_homing_status.copy()}
+        
+    @sio.event
     async def resetArmHoming(sid):
         global _arm_homing_active, _arm_homing_poll_task
 
@@ -791,7 +803,17 @@ async def read_arm_can_loop(serial_ports, sio):
                 if isinstance(parsed, dict):
                     if parsed.get("type") == "position":
                         await sio.emit("armFeedback", parsed)
+                    elif parsed.get("type") == "active_action":
+                        await sio.emit("jointHomingState", {
+                            "joint": parsed["joint"],
+                            "status": parsed["status"],
+                        })
                     elif parsed.get("type") == "homing_complete":
+                        for joint_name in _arm_homing_status:
+                            _arm_homing_status[joint_name] = "pending"
+                        await sio.emit("jointHomingState", {
+                            "statuses": _arm_homing_status.copy()
+                        })
                         await sio.emit("armHomingState", {"active": False})
             # time.sleep(0.01)
             await asyncio.sleep(0.01)

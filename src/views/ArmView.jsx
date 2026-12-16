@@ -52,6 +52,7 @@ export default function ArmView() {
   const gamepadMode = armConnectedOne != null;
 
   const [homingActive, setHomingActive] = useState(false);
+  const [homingStatus, setHomingStatus] = useState({});
   const controlsLocked = autonomyEnabled || softStopActive || homingActive;
 
   const [txon, settxon] = useState(false);
@@ -256,16 +257,30 @@ export default function ArmView() {
       setHomingActive(Boolean(state.active));
     };
 
+    const handleJointHomingState = (state = {}) => {
+      if (state.statuses) {
+        setHomingStatus(state.statuses); 
+      } else if (state.joint) {
+        setHomingStatus((prev) => ({
+          ...prev,
+          [state.joint]: state.status, 
+        }));
+      }
+    };
+
     const syncHomingState = () => {
       robotsocket.emit("getArmHomingState", handleHomingState);
+      robotsocket.emit("getJointHomingState", handleJointHomingState);
     };
 
     robotsocket.on("armHomingState", handleHomingState);
+    robotsocket.on("jointHomingState", handleJointHomingState);
     robotsocket.on("connect", syncHomingState);
     syncHomingState();
 
     return () => {
       robotsocket.off("armHomingState", handleHomingState);
+      robotsocket.off("jointHomingState", handleJointHomingState);
       robotsocket.off("connect", syncHomingState);
     };
   }, []);
@@ -305,22 +320,22 @@ export default function ArmView() {
     }
 
     const wasAutoTx = txon;
-      if (wasAutoTx) settxon(false);
+    if (wasAutoTx) settxon(false);
 
-      robotsocket.emit("armHoming", (result) => {
-        if (result !== "OK") {
-          if (wasAutoTx) settxon(true);
-          return;
-        }
+    robotsocket.emit("armHoming", (result) => {
+      if (result !== "OK") {
+        if (wasAutoTx) settxon(true);
+        return;
+      }
 
-        if (wasAutoTx) {
-          const defaults = { ...ARM_DEFAULTS };
-          armCommandsRef.current = defaults;
-          prevArmCommandsRef.current = defaults;
-          prevDisplayCommandsRef.current = defaults;
-          setArmCommands(defaults);
-        }
-      });
+      if (wasAutoTx) {
+        const defaults = { ...ARM_DEFAULTS };
+        armCommandsRef.current = defaults;
+        prevArmCommandsRef.current = defaults;
+        prevDisplayCommandsRef.current = defaults;
+        setArmCommands(defaults);
+      }
+    });
   };
 
   // When sliders are used, update armCommands state.
@@ -434,11 +449,15 @@ export default function ArmView() {
               sx={{
                 border: recentlyChanged[key] ? "2px solid" : "1px solid #ccc",
                 borderColor: recentlyChanged[key] ? "primary.main" : "#ccc",
-                backgroundColor: recentlyChanged[key]
-                  ? gamepadMode
-                    ? "rgba(25, 118, 210, 0.05)"
-                    : "rgba(25, 118, 210, 0.08)"
-                  : "background.paper",
+                backgroundColor: homingStatus[key] === "homing"
+                  ? "rgba(210, 53, 25, 0.08)"
+                  : homingStatus[key] === "complete"
+                    ? "rgba(24, 197, 110, 0.08)"
+                    : recentlyChanged[key]
+                      ? gamepadMode
+                        ? "rgba(25, 118, 210, 0.05)"
+                        : "rgba(25, 118, 210, 0.08)"
+                      : "background.paper",
                 borderRadius: 2,
                 p: 2,
                 display: "flex",
