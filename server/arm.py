@@ -19,10 +19,6 @@ _last_wrist = {"pitch": 0.0, "roll": 0.0}
 _arm_homing_active = False
 _arm_homing_poll_task = None
 _arm_homing_seen = False
-_arm_homing_status = {
-    joint_name: "pending"
-    for joint_name in RECEIVE_ID_TO_JOINT.values()
-}
 
 def log_frame(direction, raw):
     """direction: 'TX' or 'RX'"""
@@ -113,6 +109,10 @@ RECEIVE_ID_TO_JOINT = {
 
 _arm_active_action = {
     joint: None for joint in RECEIVE_ID_TO_JOINT.values()
+}
+_arm_homing_status = {
+    joint_name: "pending"
+    for joint_name in RECEIVE_ID_TO_JOINT.values()
 }
 
 # Optional temporary test filter for hardware bring-up
