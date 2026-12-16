@@ -126,6 +126,13 @@ export default function DriveManualInput({
   const driveCommandsRef = useRef(driveCommands);
 
   useEffect(() => {
+    // if the controller disconnects, disable auto tx for safety
+    if(driveConnectedOne == null) {
+      settxon(false);
+    }
+  }, [driveConnectedOne]);
+
+  useEffect(() => {
     driveCommandsRef.current = driveCommands;
   }, [driveCommands]);
 

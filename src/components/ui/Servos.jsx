@@ -55,12 +55,12 @@ export default function ServoManager({
   }, [wheels_x]);
 
   const recenter = () => {
-    if (controlsLocked || driveConnectedOne == null) return;
+    if (controlsLocked) return;
 
     panAnglesRef.current.px = 0;
     panAnglesRef.current.py = 0;
     panAnglesRef.current.wheelsx = 0;
-    setPanAngles((prev) => ({
+    setMastCommands((prev) => ({
       ...prev,
       px: 0,
       py: 0,
@@ -84,6 +84,13 @@ export default function ServoManager({
       wheels_x: wheels_x,
     });
   };
+
+  useEffect(() => {
+    // if the controller disconnects, disable auto tx for safety
+    if (driveConnectedOne == null) {
+      settxon(false);
+    }
+  }, [driveConnectedOne]);
 
   useEffect(() => {
     const interval = setInterval(() => {
