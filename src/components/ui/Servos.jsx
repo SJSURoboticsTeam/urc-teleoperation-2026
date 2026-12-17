@@ -27,7 +27,7 @@ export default function ServoManager({
   // until we get a 4th servo with firmware wheels_x will be mapped to scout,
   // while wheels and mast will share the horizontal axis
   const { mastCommands, setMastCommands, panAnglesRef } = useMastCommands();
-  const { px: panX, py: panY, wheels_x, panSpeed, setPanAngles } = mastCommands;
+  const { px: panX, py: panY, wheels_x, panSpeed } = mastCommands;
 
   // refs update whenever mast panning changes
   const panXRef = useRef(panX);
