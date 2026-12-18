@@ -14,3 +14,9 @@ and converting them into autostarting services.
 - To start now : sudo systemctl start file.service
 - To stop : sudo systemctl stop file.service
 - To see logs : sudo journalctl -u file.service --reverse
+
+## To test camera recording:
+`base-pi/record-test.sh` records one camera from MediaMTX to `~/Recordings` with ffmpeg, then checks that the file plays.
+It needs ffmpeg installed and MediaMTX running. Press Ctrl+C to stop recording.
+- Live camera: ./record-test.sh wheels
+- Test with no camera needed (uses a fake pattern): ./record-test.sh --fake wheels (don't use the name of a camera that is live)

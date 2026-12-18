@@ -1,0 +1,210 @@
+import asyncio
+import re
+import time
+from datetime import datetime
+from pathlib import Path
+
+from video import MediaMTXHost, camera_names
+
+MediaMTXRtspPort = 8554
+RECORDINGS_DIRECTORY = Path.home() / "Recordings"
+
+StartPollingRate = 0.1
+StopTimeout = 5      # seconds ffmpeg gets to finish its file before being killed
+ErrorTailBytes = 2000
+
+
+class RecordingError(Exception):
+    """A recording could not be started exception."""
+
+
+class Recording:
+    """For one camera, one ffmpeg process and the output file it writes."""
+
+    def __init__(self, camera):
+        self.camera = camera
+        self.process = None
+        self.path = None
+        self.started_at = None           # Unix ms, set once video reaches the disk
+                                         # ffmpeg exits with 0 when a stream is lost and 255 when we stop it, so     
+                                         # its exit code can't tell us whether a recording ended on purpose.
+        self.stop_requested = False
+        self.ready = asyncio.Event()     # recording started, or failed to start
+        self.finished = asyncio.Event()  # ffmpeg exited and was cleaned up
+        self.task = None
+
+    @property
+    def status(self):
+        if self.stop_requested:
+            return "stopping"
+        return "starting" if self.started_at is None else "recording"
+
+
+class CameraRecorder:
+    """Records MediaMTX camera streams to disk, starting one ffmpeg process per camera."""
+
+    def __init__(self, directory=RECORDINGS_DIRECTORY, rtsp_port=MediaMTXRtspPort):
+        self.directory = Path(directory)
+        self.rtsp_port = rtsp_port
+        self._active = {}  # camera name -> Recording
+        self._errors = {}  # camera name -> why its last recording failed
+
+    def get_state(self):
+        """Return the JSON-ready recording state of every camera."""
+        state = {}
+        for camera in camera_names:
+            recording = self._active.get(camera)
+            state[camera] = {
+                "status": recording.status if recording else "idle",
+                "startedAt": recording.started_at if recording else None,
+                "filename": recording.path.name if recording and recording.path else None,
+                "error": self._errors.get(camera),
+            }
+        return state
+
+    async def start(self, camera):
+        """Start recording and return once video is being saved."""
+        if camera not in camera_names:
+            raise RecordingError("Unknown camera")
+        if camera in self._active:
+            raise RecordingError(f"{camera} is already being recorded")
+
+        # Reserve the camera before the first await so that when two clients
+        # press record together, they can't start two recordings.
+        recording = Recording(camera)
+        self._active[camera] = recording
+        self._errors.pop(camera, None)
+
+        try:
+            recording.path = await asyncio.to_thread(self._prepare_path, camera)
+            recording.process = await self._launch_ffmpeg(recording)
+        except OSError as e:
+            self._errors[camera] = f"Could not start recording: {e}"
+            raise RecordingError(self._errors[camera]) from e
+        finally:
+            if recording.process is None:
+                self._finish(recording)
+
+        recording.task = asyncio.create_task(self._watch(recording))
+        if recording.stop_requested:
+            # stop() was called while ffmpeg was still launching
+            self._signal(recording.process.terminate)
+
+        await recording.ready.wait()
+        if recording.started_at is None and not recording.stop_requested:
+            raise RecordingError(self._errors.get(camera, "Could not start recording"))
+
+    async def stop(self, camera):
+        """
+        Stop recording and return once the output file is finished.
+        Does nothing if the camera isn't recording, so two clients can press
+        stop together.
+        """
+        if camera not in camera_names:
+            raise RecordingError("Unknown camera")
+        recording = self._active.get(camera)
+        if recording is None:
+            return
+
+        recording.stop_requested = True
+        if recording.process is not None:
+            self._signal(recording.process.terminate)
+        try:
+            await asyncio.wait_for(recording.finished.wait(), StopTimeout)
+        except asyncio.TimeoutError:
+            print(f"{camera} recording did not stop in time, killing ffmpeg")
+            if recording.process is not None:
+                self._signal(recording.process.kill)
+            await recording.finished.wait()
+
+    async def stop_all(self):
+        """Stop every recording and return once all files are finished."""
+        await asyncio.gather(*(self.stop(camera) for camera in list(self._active)))
+
+    def _prepare_path(self, camera):
+        """Create the output folder and pick an unused, timestamped filename."""
+        self.directory.mkdir(parents=True, exist_ok=True)
+        name = f"{camera}_{datetime.now():%Y-%m-%d_%H-%M-%S}"
+        path = self.directory / f"{name}.mkv"
+        copy = 2
+        while path.exists():
+            path = self.directory / f"{name}_{copy}.mkv"
+            copy += 1
+        return path
+
+    async def _launch_ffmpeg(self, recording):
+        # See scripts/base-pi/record-test.sh for what these options do and to
+        # try the command by hand. Keep the two in sync.
+        return await asyncio.create_subprocess_exec(
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "warning",
+            "-rtsp_transport", "tcp", "-timeout", "5000000",
+            "-i", f"rtsp://{MediaMTXHost}:{self.rtsp_port}/{recording.camera}",
+            "-map", "0:v:0", "-c", "copy",
+            "-f", "matroska", "-cluster_time_limit", "1000", "-flush_packets", "1",
+            "-n", str(recording.path),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+    async def _watch(self, recording):
+        """Follow one ffmpeg process from launch until it exits."""
+        camera = recording.camera
+        # Keep reading stderr, otherwise a full pipe would block ffmpeg.
+        errors = asyncio.create_task(self._read_error_tail(recording.process.stderr))
+        exited = asyncio.create_task(recording.process.wait())
+        try:
+            has_video = False
+            while not has_video and not exited.done():
+                await asyncio.wait({exited}, timeout=StartPollingRate)
+                has_video = await asyncio.to_thread(self._has_data, recording.path)
+            if has_video:
+                recording.started_at = int(time.time() * 1000)
+                recording.ready.set()
+                print(f"Recording {camera} to {recording.path}")
+
+            await exited
+            reason = await errors
+            if recording.stop_requested:
+                print(f"Stopped recording {camera}")
+            else:
+                problem = "Recording ended unexpectedly" if has_video else "Could not start recording"
+                self._errors[camera] = f"{problem}: {reason}"
+                print(f"{camera}: {self._errors[camera]}")
+        finally:
+            self._finish(recording)
+
+    def _finish(self, recording):
+        """Free the camera and wake anyone waiting on this recording."""
+        self._active.pop(recording.camera, None)
+        recording.ready.set()
+        recording.finished.set()
+
+    @staticmethod
+    def _has_data(path):
+        try:
+            return path.stat().st_size > 0
+        except OSError:
+            return False
+
+    @staticmethod
+    async def _read_error_tail(stream):
+        """Read ffmpeg's messages until it exits and return the last useful one."""
+        tail = b""
+        while chunk := await stream.read(4096):
+            tail = (tail + chunk)[-ErrorTailBytes:]
+        lines = [
+            line.strip() for line in tail.decode(errors="replace").splitlines()
+            if line.strip() and "Last message repeated" not in line
+        ]
+        if not lines:
+            return "ffmpeg gave no reason"
+        # Drop ffmpeg's internal prefix, such as "[in#0/rtsp @ 0xb5d018000] ".
+        return re.sub(r"^\[[^\]]* @ 0x[0-9a-f]+\] ", "", lines[-1])
+
+    @staticmethod
+    def _signal(send):
+        try:
+            send()
+        except ProcessLookupError:
+            pass  # ffmpeg already exited
