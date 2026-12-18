@@ -11,6 +11,7 @@ RECORDINGS_DIRECTORY = Path.home() / "Recordings"
 
 StartPollingRate = 0.1
 StopTimeout = 5      # seconds ffmpeg gets to finish its file before being killed
+LastClientGrace = 10 # seconds to keep recording after the last browser(client) leaves
 ErrorTailBytes = 2000
 
 
@@ -43,11 +44,15 @@ class Recording:
 class CameraRecorder:
     """Records MediaMTX camera streams to disk, starting one ffmpeg process per camera."""
 
-    def __init__(self, directory=RECORDINGS_DIRECTORY, rtsp_port=MediaMTXRtspPort):
+    def __init__(self, directory=RECORDINGS_DIRECTORY, rtsp_port=MediaMTXRtspPort, offline=False):
         self.directory = Path(directory)
         self.rtsp_port = rtsp_port
+        self.offline = offline          # this flag records a test pattern instead of a camera
+        self.changed = asyncio.Event()  # set whenever get_state() has something new
         self._active = {}  # camera name -> Recording
         self._errors = {}  # camera name -> why its last recording failed
+        self._scheduled_stop = None
+        self._stop_task = None
 
     def get_state(self):
         """Return the JSON-ready recording state of every camera."""
@@ -74,6 +79,7 @@ class CameraRecorder:
         recording = Recording(camera)
         self._active[camera] = recording
         self._errors.pop(camera, None)
+        self.changed.set()
 
         try:
             recording.path = await asyncio.to_thread(self._prepare_path, camera)
@@ -107,6 +113,7 @@ class CameraRecorder:
             return
 
         recording.stop_requested = True
+        self.changed.set()
         if recording.process is not None:
             self._signal(recording.process.terminate)
         try:
@@ -120,6 +127,27 @@ class CameraRecorder:
     async def stop_all(self):
         """Stop every recording and return once all files are finished."""
         await asyncio.gather(*(self.stop(camera) for camera in list(self._active)))
+
+    def schedule_stop_all(self, delay=LastClientGrace):
+        """
+        Stop every recording after a delay, unless it is cancelled first.
+        The delay lets a page refresh or brief network drop pass without ending
+        recordings.
+        """
+        self.cancel_scheduled_stop()
+
+        def stop_now():
+            self._scheduled_stop = None
+            if self._active:
+                print("No clients connected, stopping all recordings")
+                self._stop_task = asyncio.create_task(self.stop_all())
+
+        self._scheduled_stop = asyncio.get_running_loop().call_later(delay, stop_now)
+
+    def cancel_scheduled_stop(self):
+        if self._scheduled_stop is not None:
+            self._scheduled_stop.cancel()
+            self._scheduled_stop = None
 
     def _prepare_path(self, camera):
         """Create the output folder and pick an unused, timestamped filename."""
@@ -135,11 +163,21 @@ class CameraRecorder:
     async def _launch_ffmpeg(self, recording):
         # See scripts/base-pi/record-test.sh for what these options do and to
         # try the command by hand. Keep the two in sync.
+        if self.offline:
+            source = ["-re", "-f", "lavfi", "-i", "testsrc2=size=1240x960:rate=30"]
+            codec = [
+                "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+                "-pix_fmt", "yuv420p", "-b:v", "2500k", "-g", "30",
+            ]
+        else:
+            source = [
+                "-rtsp_transport", "tcp", "-timeout", "5000000",
+                "-i", f"rtsp://{MediaMTXHost}:{self.rtsp_port}/{recording.camera}",
+            ]
+            codec = ["copy"]
         return await asyncio.create_subprocess_exec(
             "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "warning",
-            "-rtsp_transport", "tcp", "-timeout", "5000000",
-            "-i", f"rtsp://{MediaMTXHost}:{self.rtsp_port}/{recording.camera}",
-            "-map", "0:v:0", "-c", "copy",
+            *source, "-map", "0:v:0", "-c:v", *codec,
             "-f", "matroska", "-cluster_time_limit", "1000", "-flush_packets", "1",
             "-n", str(recording.path),
             stdin=asyncio.subprocess.DEVNULL,
@@ -161,6 +199,7 @@ class CameraRecorder:
             if has_video:
                 recording.started_at = int(time.time() * 1000)
                 recording.ready.set()
+                self.changed.set()
                 print(f"Recording {camera} to {recording.path}")
 
             await exited
@@ -177,6 +216,7 @@ class CameraRecorder:
     def _finish(self, recording):
         """Free the camera and wake anyone waiting on this recording."""
         self._active.pop(recording.camera, None)
+        self.changed.set()
         recording.ready.set()
         recording.finished.set()
 
@@ -208,3 +248,40 @@ class CameraRecorder:
             send()
         except ProcessLookupError:
             pass  # ffmpeg already exited
+
+
+def register_recording_events(sio, recorder):
+    """
+    Register the Socket.IO events that let clients control recordings.
+    Every client learns about changes from recordingsUpdated, which recordingsloop sends.
+    """
+
+    @sio.event
+    async def getRecordings(sid):
+        """Return the recording state of every camera to one client."""
+        return recorder.get_state()
+
+    @sio.event
+    async def startRecording(sid, camera=None):
+        try:
+            await recorder.start(camera)
+        except RecordingError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
+
+    @sio.event
+    async def stopRecording(sid, camera=None):
+        try:
+            await recorder.stop(camera)
+        except RecordingError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
+
+
+async def recordingsloop(sio, recorder):
+    """Send every client the recording state whenever it changes."""
+    while True:
+        await recorder.changed.wait()
+        # Clear before reading the state so a change during emit isn't missed.
+        recorder.changed.clear()
+        await sio.emit("recordingsUpdated", recorder.get_state())
