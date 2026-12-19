@@ -1,5 +1,6 @@
 import asyncio
 import re
+import shutil
 import time
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +14,8 @@ StartPollingRate = 0.1
 StopTimeout = 5      # seconds ffmpeg gets to finish its file before being killed
 LastClientGrace = 10 # seconds to keep recording after the last browser(client) leaves
 ErrorTailBytes = 2000
+MinFreeBytes = 2 * 1000**3  # don't record with less than 2 GB of disk space left
+DiskPollingRate = 5  # seconds between disk space checks while recording
 
 
 class RecordingError(Exception):
@@ -30,6 +33,7 @@ class Recording:
                                          # ffmpeg exits with 0 when a stream is lost and 255 when we stop it, so     
                                          # its exit code can't tell us whether a recording ended on purpose.
         self.stop_requested = False
+        self.stop_reason = None          # shown as an error if we had to stop it
         self.ready = asyncio.Event()     # recording started, or failed to start
         self.finished = asyncio.Event()  # ffmpeg exited and was cleaned up
         self.task = None
@@ -44,10 +48,12 @@ class Recording:
 class CameraRecorder:
     """Records MediaMTX camera streams to disk, starting one ffmpeg process per camera."""
 
-    def __init__(self, directory=RECORDINGS_DIRECTORY, rtsp_port=MediaMTXRtspPort, offline=False):
+    def __init__(self, directory=RECORDINGS_DIRECTORY, rtsp_port=MediaMTXRtspPort,
+                 offline=False, min_free_bytes=MinFreeBytes):
         self.directory = Path(directory)
         self.rtsp_port = rtsp_port
         self.offline = offline          # this flag records a test pattern instead of a camera
+        self.min_free_bytes = min_free_bytes
         self.changed = asyncio.Event()  # set whenever get_state() has something new
         self._active = {}  # camera name -> Recording
         self._errors = {}  # camera name -> why its last recording failed
@@ -84,7 +90,7 @@ class CameraRecorder:
         try:
             recording.path = await asyncio.to_thread(self._prepare_path, camera)
             recording.process = await self._launch_ffmpeg(recording)
-        except OSError as e:
+        except (OSError, RecordingError) as e:
             self._errors[camera] = f"Could not start recording: {e}"
             raise RecordingError(self._errors[camera]) from e
         finally:
@@ -97,14 +103,16 @@ class CameraRecorder:
             self._signal(recording.process.terminate)
 
         await recording.ready.wait()
-        if recording.started_at is None and not recording.stop_requested:
+        stopped_by_user = recording.stop_requested and not recording.stop_reason
+        if recording.started_at is None and not stopped_by_user:
             raise RecordingError(self._errors.get(camera, "Could not start recording"))
 
-    async def stop(self, camera):
+    async def stop(self, camera, reason=None):
         """
         Stop recording and return once the output file is finished.
         Does nothing if the camera isn't recording, so two clients can press
-        stop together.
+        stop together. Give a reason if no user asked for this, and clients will
+        see it as the camera's error.
         """
         if camera not in camera_names:
             raise RecordingError("Unknown camera")
@@ -112,7 +120,9 @@ class CameraRecorder:
         if recording is None:
             return
 
-        recording.stop_requested = True
+        if not recording.stop_requested:
+            recording.stop_requested = True
+            recording.stop_reason = reason
         self.changed.set()
         if recording.process is not None:
             self._signal(recording.process.terminate)
@@ -124,9 +134,27 @@ class CameraRecorder:
                 self._signal(recording.process.kill)
             await recording.finished.wait()
 
-    async def stop_all(self):
+    async def stop_all(self, reason=None):
         """Stop every recording and return once all files are finished."""
-        await asyncio.gather(*(self.stop(camera) for camera in list(self._active)))
+        await asyncio.gather(*(self.stop(camera, reason) for camera in list(self._active)))
+
+    async def stop_if_disk_low(self):
+        """Stop every recording if disk space is low. Doesn't affect live video."""
+        if not self._active:
+            return
+        try:
+            await asyncio.to_thread(self._check_disk_space)
+        except RecordingError as e:
+            print(f"Stopping all recordings: {e}")
+            await self.stop_all(f"Recording stopped: {e}")
+        except FileNotFoundError:
+            pass  # the first recording hasn't created the folder yet
+
+    def _check_disk_space(self):
+        if shutil.disk_usage(self.directory).free < self.min_free_bytes:
+            raise RecordingError(
+                f"less than {self.min_free_bytes / 1000**3:g} GB of disk space left on the Base Pi"
+            )
 
     def schedule_stop_all(self, delay=LastClientGrace):
         """
@@ -152,6 +180,7 @@ class CameraRecorder:
     def _prepare_path(self, camera):
         """Create the output folder and pick an unused, timestamped filename."""
         self.directory.mkdir(parents=True, exist_ok=True)
+        self._check_disk_space()
         name = f"{camera}_{datetime.now():%Y-%m-%d_%H-%M-%S}"
         path = self.directory / f"{name}.mkv"
         copy = 2
@@ -205,6 +234,8 @@ class CameraRecorder:
             await exited
             reason = await errors
             if recording.stop_requested:
+                if recording.stop_reason:
+                    self._errors[camera] = recording.stop_reason
                 print(f"Stopped recording {camera}")
             else:
                 problem = "Recording ended unexpectedly" if has_video else "Could not start recording"
@@ -285,3 +316,13 @@ async def recordingsloop(sio, recorder):
         # Clear before reading the state so a change during emit isn't missed.
         recorder.changed.clear()
         await sio.emit("recordingsUpdated", recorder.get_state())
+
+
+async def diskspaceloop(recorder):
+    """Keep recordings from filling the disk that the Base Pi runs on."""
+    while True:
+        try:
+            await recorder.stop_if_disk_low()
+        except OSError as e:
+            print(f"Could not check disk space: {e}")
+        await asyncio.sleep(DiskPollingRate)

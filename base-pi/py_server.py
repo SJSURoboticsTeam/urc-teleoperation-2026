@@ -16,7 +16,7 @@ from shutdown import register_shutdown_commands
 from video import send_fake_video_stats, videoloop
 from competition_timer import CompetitionTimer, register_timer_events
 from notes import register_notes_events
-from recording import CameraRecorder, recordingsloop, register_recording_events
+from recording import CameraRecorder, diskspaceloop, recordingsloop, register_recording_events
 
 print("\033[0m----------------")
 serial_ports = {
@@ -313,6 +313,7 @@ async def connect(sid,environ):
     if not recordings_task_started:
         recordings_task_started = True
         sio.start_background_task(recordingsloop, sio, recorder)
+        sio.start_background_task(diskspaceloop, recorder)
 
 
 @sio.event
