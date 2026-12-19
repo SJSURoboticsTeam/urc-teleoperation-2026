@@ -10,10 +10,7 @@ import {
 } from "@mui/material";
 import { useMastCommands } from "../../contexts/MastCommandContext.jsx";
 import { useState, useEffect, useRef } from "react";
-import { robotsocket } from "../socket.io/socket";
 import { useConnectionStatus } from "../../contexts/ConnectionContext";
-import { useConnectedGamepads } from "../../contexts/GamepadContext.jsx";
-import { FrameRateConstant } from "../gamepad/FrameRateConstant.js";
 import RocketLaunchIcon from "@mui/icons-material/RocketLaunch";
 import HourglassBottomIcon from "@mui/icons-material/HourglassBottom";
 
@@ -26,7 +23,8 @@ export default function ServoManager({
 }) {
   // until we get a 4th servo with firmware wheels_x will be mapped to scout,
   // while wheels and mast will share the horizontal axis
-  const { mastCommands, setMastCommands, panAnglesRef } = useMastCommands();
+  const { mastCommands, setMastCommands, panAnglesRef, handleManualTx } =
+    useMastCommands();
   const { px: panX, py: panY, wheels_x, panSpeed } = mastCommands;
 
   // refs update whenever mast panning changes
@@ -54,64 +52,9 @@ export default function ServoManager({
     wheelsXRef.current = wheels_x;
   }, [wheels_x]);
 
-  const recenter = () => {
-    if (controlsLocked) return;
 
-    panAnglesRef.current.px = 0;
-    panAnglesRef.current.py = 0;
-    panAnglesRef.current.wheelsx = 0;
-    setMastCommands((prev) => ({
-      ...prev,
-      px: 0,
-      py: 0,
-      wheelsx: 0,
-    }));
-  };
 
-  const [txon, settxon] = useState(false);
   const { robotConnected: serverConnected } = useConnectionStatus();
-  const [connectedGamepads] = useConnectedGamepads();
-  const driveConnectedOne = connectedGamepads.drive;
-
-  const handleManualTx = () => {
-    if (controlsLocked || !serverConnected) return;
-
-    console.log("Manual TX");
-
-    robotsocket.emit("mastCommands", {
-      xVel: panX,
-      yVel: panY,
-      wheels_x: wheels_x,
-    });
-  };
-
-  useEffect(() => {
-    // if the controller disconnects, disable auto tx for safety
-    if (driveConnectedOne == null) {
-      settxon(false);
-    }
-  }, [driveConnectedOne]);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (
-        controlsLocked ||
-        !serverConnected ||
-        driveConnectedOne == null ||
-        !txon
-      ) {
-        return;
-      }
-
-      robotsocket.emit("mastCommands", {
-        xVel: panXRef.current,
-        yVel: panYRef.current,
-        wheels_x: wheelsXRef.current,
-      });
-    }, FrameRateConstant);
-
-    return () => clearInterval(interval);
-  }, [controlsLocked, serverConnected, driveConnectedOne, txon]);
 
   const handlePanSpeedChange = (_, value) => {
     setMastCommands((prev) => ({
@@ -238,8 +181,13 @@ export default function ServoManager({
             <FormControlLabel
               control={
                 <Switch
-                  checked={txon}
-                  onChange={(e) => settxon(e.target.checked)}
+                  checked={mastCommands.autotx}
+                  onChange={(e) =>
+                    setMastCommands((prev) => ({
+                      ...prev,
+                      autotx: e.target.checked,
+                    }))
+                  }
                 />
               }
               label="AUTO TX"

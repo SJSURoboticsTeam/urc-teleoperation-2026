@@ -1,5 +1,9 @@
 import { MastCommandContext } from "../contexts/MastCommandContext";
-import { useMemo, useState, useRef } from "react";
+import { useMemo, useState, useRef, useEffect, useCallback } from "react";
+import { useConnectionStatus } from "../../contexts/ConnectionContext";
+import { useConnectedGamepads } from "../../contexts/GamepadContext.jsx";
+import { robotsocket } from "../socket.io/socket";
+import { FrameRateConstant } from "../gamepad/FrameRateConstant.js";
 
 // Import in App.jsx and wrap around components that need access to it
 export default function MastCommandProvider({ children }) {
@@ -8,14 +12,62 @@ export default function MastCommandProvider({ children }) {
     py: 0,
     wheels_x: 0,
     panSpeed: 50,
+    autotx: false,
   });
+
+  const { robotConnected: serverConnected } = useConnectionStatus();
+  const [connectedGamepads] = useConnectedGamepads();
+  const driveConnectedOne = connectedGamepads.drive;
+
   const panAnglesRef = useRef({ px: 0, py: 0, wheelsx: 0 });
+
+  const handleManualTx = useCallback(() => {
+    if (!serverConnected) return;
+
+    console.log("Manual TX");
+
+    robotsocket.emit("mastCommands", {
+      xVel: panAnglesRef.px.current,
+      yVel: panAnglesRef.py.current,
+      wheels_x: panAnglesRef.wheels_x.current,
+    });
+  }, [serverConnected, panAnglesRef]);
+
+  useEffect(() => {
+    // if the controller disconnects, disable auto tx for safety
+    if (driveConnectedOne == null) {
+      setMastCommands((prev) => ({
+        ...prev,
+        autotx: false,
+      }));
+    }
+  }, [driveConnectedOne]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (
+        !serverConnected ||
+        driveConnectedOne == null ||
+        !mastCommands.autotx
+      ) {
+        return;
+      }
+
+      robotsocket.emit("mastCommands", {
+        xVel: panAnglesRef.px.current,
+        yVel: panAnglesRef.py.current,
+        wheels_x: panAnglesRef.wheelsx.current,
+      });
+    }, FrameRateConstant);
+
+    return () => clearInterval(interval);
+  }, [mastCommands, serverConnected, driveConnectedOne]);
   // Keep the same value object until mastCommands changes, so a provider
   // re-render alone doesn't re-render every reader. The ref and setter never
   // change identity.
   const value = useMemo(
-    () => ({ panAnglesRef, mastCommands, setMastCommands }),
-    [mastCommands],
+    () => ({ panAnglesRef, mastCommands, setMastCommands, handleManualTx }),
+    [mastCommands, handleManualTx],
   );
   return (
     <MastCommandContext.Provider value={value}>
