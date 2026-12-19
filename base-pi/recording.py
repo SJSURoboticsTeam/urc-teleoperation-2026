@@ -30,7 +30,9 @@ class Recording:
         self.process = None
         self.path = None
         self.started_at = None           # Unix ms, set once video reaches the disk
-                                         # ffmpeg exits with 0 when a stream is lost and 255 when we stop it, so     
+
+        self.started_monotonic = None    # same moment, on a clock that is never adjusted
+                                         # ffmpeg exits with 0 when a stream is lost and 255 when we stop it, so
                                          # its exit code can't tell us whether a recording ended on purpose.
         self.stop_requested = False
         self.stop_reason = None          # shown as an error if we had to stop it
@@ -62,12 +64,19 @@ class CameraRecorder:
 
     def get_state(self):
         """Return the JSON-ready recording state of every camera."""
+        now = time.monotonic()
         state = {}
         for camera in camera_names:
             recording = self._active.get(camera)
             state[camera] = {
                 "status": recording.status if recording else "idle",
                 "startedAt": recording.started_at if recording else None,
+                # Lets clients show the time without trusting the Pi's clock, which
+                # can also jump while recording if the Pi syncs its time.
+                "elapsedMs": (
+                    int((now - recording.started_monotonic) * 1000)
+                    if recording and recording.started_at else None
+                ),
                 "filename": recording.path.name if recording and recording.path else None,
                 "error": self._errors.get(camera),
             }
@@ -123,9 +132,9 @@ class CameraRecorder:
         if not recording.stop_requested:
             recording.stop_requested = True
             recording.stop_reason = reason
-        self.changed.set()
-        if recording.process is not None:
-            self._signal(recording.process.terminate)
+            self.changed.set()
+            if recording.process is not None:
+                self._signal(recording.process.terminate)
         try:
             await asyncio.wait_for(recording.finished.wait(), StopTimeout)
         except asyncio.TimeoutError:
@@ -226,6 +235,7 @@ class CameraRecorder:
                 await asyncio.wait({exited}, timeout=StartPollingRate)
                 has_video = await asyncio.to_thread(self._has_data, recording.path)
             if has_video:
+                recording.started_monotonic = time.monotonic()
                 recording.started_at = int(time.time() * 1000)
                 recording.ready.set()
                 self.changed.set()
@@ -270,7 +280,7 @@ class CameraRecorder:
         ]
         if not lines:
             return "ffmpeg gave no reason"
-        # Drop ffmpeg's internal prefix, such as "[in#0/rtsp @ 0xb5d018000] ".
+        # Drop ffmpeg's internal prefix
         return re.sub(r"^\[[^\]]* @ 0x[0-9a-f]+\] ", "", lines[-1])
 
     @staticmethod

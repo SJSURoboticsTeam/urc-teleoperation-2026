@@ -26,6 +26,7 @@ import {useSnackbar } from "notistack";
 import SerialProvider from "../providers/SerialProvider";
 import MetricsProvider from "../providers/MetricsProvider";
 import VideoProvider from "../providers/VideoProvider";
+import RecordingProvider from "../providers/RecordingProvider";
 import DriveControlProvider from "../providers/DriveControlProvider";
 import ScienceProvider from "../providers/ScienceProvider";
 import DemoPopup from "../components/ui/DemoPane";
@@ -100,64 +101,66 @@ function App() {
                       <GPSProvider>
                         <MetricsProvider>
                           <VideoProvider>
-                            <AutonomyModeProvider>
-                              <SoftStopProvider>
-                                <ArmCommandProvider>
-                                  <GamepadProvider>
-                                    <DriveControlProvider>
-                                      <ScienceProvider>
-                                        <DriveCommandProvider>
-                                          <DriveFeedbackProvider>
-                                          <MastCommandProvider>
-                                            <CssBaseline />
+                          <RecordingProvider>
+                              <AutonomyModeProvider>
+                                <SoftStopProvider>
+                                  <ArmCommandProvider>
+                                    <GamepadProvider>
+                                      <DriveControlProvider>
+                                        <ScienceProvider>
+                                          <DriveCommandProvider>
+                                            <DriveFeedbackProvider>
+                                            <MastCommandProvider>
+                                              <CssBaseline />
 
-                                            <TopAppBar
-                                              selectedElements={selectedElements}
-                                              setSelectedElements={setSelectedElements}
-                                              addSnackbarMessage={addSnackbarMessage}
-                                              showbottbar={showbottbar}
-                                              setshowbottbar={setshowbottbar}
-                                            />
-
-                                            <BottomAppBar
-                                              selectedElements={selectedElements}
-                                              setSelectedElements={setSelectedElements}
-                                              addSnackbarMessage={addSnackbarMessage}
-                                              showbottbar={showbottbar}
-                                              setshowbottbar={setshowbottbar}
-                                            />
-
-                                            <Box
-                                              component="main"
-                                              sx={{
-                                                flexGrow: 1,
-                                                p: 2,
-                                                display: "flex",
-                                                flexDirection: "column",
-                                                overflow: "hidden",
-                                                minHeight: 0,
-                                                marginTop: "55px",
-                                                marginBottom: showbottbar
-                                                  ? "50px"
-                                                  : "0px",
-                                              }}
-                                            >
-                                              <SoftStopBanner />
-                                              <SplitView
+                                              <TopAppBar
                                                 selectedElements={selectedElements}
+                                                setSelectedElements={setSelectedElements}
+                                                addSnackbarMessage={addSnackbarMessage}
+                                                showbottbar={showbottbar}
+                                                setshowbottbar={setshowbottbar}
+                                              />
+
+                                              <BottomAppBar
+                                                selectedElements={selectedElements}
+                                                setSelectedElements={setSelectedElements}
+                                                addSnackbarMessage={addSnackbarMessage}
+                                                showbottbar={showbottbar}
+                                                setshowbottbar={setshowbottbar}
+                                              />
+
+                                              <Box
+                                                component="main"
+                                                sx={{
+                                                  flexGrow: 1,
+                                                  p: 2,
+                                                  display: "flex",
+                                                  flexDirection: "column",
+                                                  overflow: "hidden",
+                                                  minHeight: 0,
+                                                  marginTop: "55px",
+                                                  marginBottom: showbottbar
+                                                    ? "50px"
+                                                    : "0px",
+                                                }}
                                               >
-                                                <Outlet />
-                                              </SplitView>
-                                            </Box>
-                                          </MastCommandProvider>
-                                          </DriveFeedbackProvider>
-                                        </DriveCommandProvider>
-                                      </ScienceProvider>
-                                    </DriveControlProvider>
-                                  </GamepadProvider>
-                                </ArmCommandProvider>
-                              </SoftStopProvider>
-                            </AutonomyModeProvider>
+                                                <SoftStopBanner />
+                                                <SplitView
+                                                  selectedElements={selectedElements}
+                                                >
+                                                  <Outlet />
+                                                </SplitView>
+                                              </Box>
+                                            </MastCommandProvider>
+                                            </DriveFeedbackProvider>
+                                          </DriveCommandProvider>
+                                        </ScienceProvider>
+                                      </DriveControlProvider>
+                                    </GamepadProvider>
+                                  </ArmCommandProvider>
+                                </SoftStopProvider>
+                              </AutonomyModeProvider>
+                          </RecordingProvider>
                           </VideoProvider>
                         </MetricsProvider>
                       </GPSProvider>
