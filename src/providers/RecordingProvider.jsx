@@ -18,7 +18,7 @@ function toLocalClock(state) {
   );
 }
 
-function sendRequest(eventName, camera) {
+function sendRequest(eventName, ...args) {
   if (!basesocket.connected) {
     return Promise.resolve({ ok: false, error: "Base Pi is not connected" });
   }
@@ -26,7 +26,7 @@ function sendRequest(eventName, camera) {
     // The error is set on a timeout, or at once if the connection drops.
     basesocket
       .timeout(REQUEST_TIMEOUT_MS)
-      .emit(eventName, camera, (error, response) => {
+      .emit(eventName, ...args, (error, response) => {
         resolve(error ? { ok: false, error: "Base Pi did not respond" } : response);
       });
   });
@@ -39,19 +39,19 @@ export default function RecordingProvider({ children }) {
   useEffect(() => {
     const handleUpdate = (state) => setRecordings(toLocalClock(state));
     const handleDisconnect = () => setRecordings(null);
+    const requestState = () => basesocket.emit("getRecordings", handleUpdate);
 
     basesocket.on("recordingsUpdated", handleUpdate);
     basesocket.on("disconnect", handleDisconnect);
-
-    // The Base Pi sends its state on every connect and reconnect. Only ask for
-    // it if that happened before this provider was listening.
-    if (basesocket.connected) {
-      basesocket.emit("getRecordings", handleUpdate);
-    }
+    // The Base Pi also sends its state on connect, but an update sent while
+    // we are still connecting could be missed, so ask again once connected.
+    basesocket.on("connect", requestState);
+    if (basesocket.connected) requestState();
 
     return () => {
       basesocket.off("recordingsUpdated", handleUpdate);
       basesocket.off("disconnect", handleDisconnect);
+      basesocket.off("connect", requestState);
     };
   }, []);
 
@@ -59,8 +59,10 @@ export default function RecordingProvider({ children }) {
     (camera) => sendRequest("startRecording", camera),
     [],
   );
+  // The filename says which recording to stop, in case someone else has just
+  // stopped it and started a new one on the same camera.
   const stopRecording = useCallback(
-    (camera) => sendRequest("stopRecording", camera),
+    (camera, filename) => sendRequest("stopRecording", camera, filename),
     [],
   );
 

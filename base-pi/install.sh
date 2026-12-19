@@ -2,7 +2,7 @@
 python3 -m venv .venv
 source .venv/bin/activate
 # now install it
-pip install -r requirements.txt
+pip install -r requirements.txt || exit 1
 
 # ffmpeg records the cameras. It isn't a python package, so pip can't install it
 if ! command -v ffmpeg >/dev/null 2>&1; then

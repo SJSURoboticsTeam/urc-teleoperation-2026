@@ -36,14 +36,16 @@ export default function RecordButton({ camera, cameraName }) {
   // click can't send a second request. Holds the label to show, or null.
   const [pending, setPending] = useState(null);
 
-  const { status = "idle", startedAt, error } = recordings[camera] ?? {};
+  const { status = "idle", startedAt, filename, error } = recordings[camera] ?? {};
   const isRecording = status === "recording";
   const isBusy = pending !== null || status === "starting" || status === "stopping";
   const hasFailed = isReady && !isBusy && !isRecording && Boolean(error);
 
   const handleClick = async () => {
     setPending(isRecording ? "STOPPING" : "STARTING");
-    const result = await (isRecording ? stopRecording : startRecording)(camera);
+    const result = await (isRecording
+      ? stopRecording(camera, filename)
+      : startRecording(camera));
     setPending(null);
     if (!result.ok) {
       enqueueSnackbar(`${cameraName}: ${result.error}`, { variant: "error" });

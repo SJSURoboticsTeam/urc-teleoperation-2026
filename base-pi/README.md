@@ -81,6 +81,7 @@ Hover over `REC FAILED` to see the reason. The server log has it too: `sudo jour
 | `No such file or directory: 'ffmpeg'` | Install ffmpeg (see Setup) |
 | `Connection refused` | Start MediaMTX: `sudo systemctl start mediamtx.service` |
 | `404 Not Found` | That camera isn't streaming. Check its Pi |
+| `ffmpeg took too long to finish` | Check that the recording plays. Its last few seconds may be missing |
 | `less than 2 GB of disk space left` | Copy old recordings off the Pi, then delete them |
 
 To test ffmpeg and MediaMTX without the server, use `scripts/base-pi/record-test.sh` (see `scripts/README.md`).

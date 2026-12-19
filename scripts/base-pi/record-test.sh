@@ -29,7 +29,15 @@ case "$CAMERA" in
 esac
 
 URL="rtsp://${RTSP_HOST}/${CAMERA}"
-OUTPUT="${RECORDINGS_DIR}/${CAMERA}_$(date +%Y-%m-%d_%H-%M-%S).mkv"
+NAME="${RECORDINGS_DIR}/${CAMERA}_$(date +%Y-%m-%d_%H-%M-%S)"
+OUTPUT="${NAME}.mkv"
+# Pick an unused name. Otherwise ffmpeg would refuse to overwrite the old file,
+# and the check at the end would test that old file instead.
+COPY=2
+while [ -e "$OUTPUT" ]; do
+    OUTPUT="${NAME}_${COPY}.mkv"
+    COPY=$((COPY + 1))
+done
 mkdir -p "$RECORDINGS_DIR" || exit 1
 
 if [ "$FAKE" = true ]; then

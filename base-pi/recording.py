@@ -14,6 +14,7 @@ StartPollingRate = 0.1
 StopTimeout = 5      # seconds ffmpeg gets to finish its file before being killed
 LastClientGrace = 10 # seconds to keep recording after the last browser(client) leaves
 ErrorTailBytes = 2000
+MinVideoBytes = 4096  # a file with only a header and no video is under 1 KB
 MinFreeBytes = 2 * 1000**3  # don't record with less than 2 GB of disk space left
 DiskPollingRate = 5  # seconds between disk space checks while recording
 
@@ -31,11 +32,12 @@ class Recording:
         self.path = None
         self.started_at = None           # Unix ms, set once video reaches the disk
 
-        self.started_monotonic = None    # same moment, on a clock that is never adjusted
+        self.started_monotonic = None    # when the file began, on a clock that is never adjusted
                                          # ffmpeg exits with 0 when a stream is lost and 255 when we stop it, so
                                          # its exit code can't tell us whether a recording ended on purpose.
         self.stop_requested = False
         self.stop_reason = None          # shown as an error if we had to stop it
+        self.killed = False              # ffmpeg didn't finish the file in time
         self.ready = asyncio.Event()     # recording started, or failed to start
         self.finished = asyncio.Event()  # ffmpeg exited and was cleaned up
         self.task = None
@@ -116,17 +118,20 @@ class CameraRecorder:
         if recording.started_at is None and not stopped_by_user:
             raise RecordingError(self._errors.get(camera, "Could not start recording"))
 
-    async def stop(self, camera, reason=None):
+    async def stop(self, camera, reason=None, filename=None):
         """
         Stop recording and return once the output file is finished.
         Does nothing if the camera isn't recording, so two clients can press
         stop together. Give a reason if no user asked for this, and clients will
-        see it as the camera's error.
+        see it as the camera's error. Give a filename to stop only that recording,
+        so a late request can't stop a newer one on the same camera.
         """
         if camera not in camera_names:
             raise RecordingError("Unknown camera")
         recording = self._active.get(camera)
         if recording is None:
+            return
+        if filename is not None and (recording.path is None or recording.path.name != filename):
             return
 
         if not recording.stop_requested:
@@ -139,6 +144,7 @@ class CameraRecorder:
             await asyncio.wait_for(recording.finished.wait(), StopTimeout)
         except asyncio.TimeoutError:
             print(f"{camera} recording did not stop in time, killing ffmpeg")
+            recording.killed = True
             if recording.process is not None:
                 self._signal(recording.process.kill)
             await recording.finished.wait()
@@ -233,9 +239,13 @@ class CameraRecorder:
             has_video = False
             while not has_video and not exited.done():
                 await asyncio.wait({exited}, timeout=StartPollingRate)
-                has_video = await asyncio.to_thread(self._has_data, recording.path)
+                size = await asyncio.to_thread(self._file_size, recording.path)
+                if size > 0 and recording.started_monotonic is None:
+                    # Video is written about a second after the header, so time
+                    # it from the header to match the length of the file.
+                    recording.started_monotonic = time.monotonic()
+                has_video = size >= MinVideoBytes
             if has_video:
-                recording.started_monotonic = time.monotonic()
                 recording.started_at = int(time.time() * 1000)
                 recording.ready.set()
                 self.changed.set()
@@ -244,8 +254,11 @@ class CameraRecorder:
             await exited
             reason = await errors
             if recording.stop_requested:
-                if recording.stop_reason:
-                    self._errors[camera] = recording.stop_reason
+                problems = [recording.stop_reason] if recording.stop_reason else []
+                if recording.killed:
+                    problems.append("ffmpeg took too long to finish, so the end of the file may be missing")
+                if problems:
+                    self._errors[camera] = ". ".join(problems)
                 print(f"Stopped recording {camera}")
             else:
                 problem = "Recording ended unexpectedly" if has_video else "Could not start recording"
@@ -262,11 +275,11 @@ class CameraRecorder:
         recording.finished.set()
 
     @staticmethod
-    def _has_data(path):
+    def _file_size(path):
         try:
-            return path.stat().st_size > 0
+            return path.stat().st_size
         except OSError:
-            return False
+            return 0  # ffmpeg hasn't created it yet
 
     @staticmethod
     async def _read_error_tail(stream):
@@ -311,9 +324,9 @@ def register_recording_events(sio, recorder):
         return {"ok": True}
 
     @sio.event
-    async def stopRecording(sid, camera=None):
+    async def stopRecording(sid, camera=None, filename=None):
         try:
-            await recorder.stop(camera)
+            await recorder.stop(camera, filename=filename)
         except RecordingError as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
