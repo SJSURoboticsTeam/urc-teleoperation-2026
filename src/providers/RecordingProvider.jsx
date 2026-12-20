@@ -7,9 +7,9 @@ import { RecordingContext } from "../contexts/RecordingContext";
 const REQUEST_TIMEOUT_MS = 20000;
 
 // The Base Pi's clock can be wrong when it has no internet, so just work out
-// startedAt on this browser's clock from how long the recording has run.
+// startedAt from how long the recording has run.
 function toLocalClock(state) {
-  const now = Date.now();
+  const now = performance.now();
   return Object.fromEntries(
     Object.entries(state).map(([camera, { elapsedMs, ...recording }]) => [
       camera,

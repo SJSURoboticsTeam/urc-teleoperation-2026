@@ -15,11 +15,11 @@ function formatElapsed(ms) {
 }
 
 function ElapsedTime({ startedAt }) {
-  const [now, setNow] = useState(Date.now);
+  const [now, setNow] = useState(() => performance.now());
 
   useEffect(() => {
     // Twice a second, so that timer drift never skips a displayed second.
-    const interval = setInterval(() => setNow(Date.now()), 500);
+    const interval = setInterval(() => setNow(performance.now()), 500);
     return () => clearInterval(interval);
   }, []);
 

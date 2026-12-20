@@ -133,7 +133,12 @@ class CameraRecorder:
             return
         if filename is not None and (recording.path is None or recording.path.name != filename):
             return
+        await self._stop_recording(recording, reason)
 
+    async def _stop_recording(self, recording, reason=None):
+        """Stop this exact recording, even if its camera has a newer one by now."""
+        if recording.finished.is_set():
+            return
         if not recording.stop_requested:
             recording.stop_requested = True
             recording.stop_reason = reason
@@ -143,7 +148,7 @@ class CameraRecorder:
         try:
             await asyncio.wait_for(recording.finished.wait(), StopTimeout)
         except asyncio.TimeoutError:
-            print(f"{camera} recording did not stop in time, killing ffmpeg")
+            print(f"{recording.camera} recording did not stop in time, killing ffmpeg")
             recording.killed = True
             if recording.process is not None:
                 self._signal(recording.process.kill)
@@ -151,7 +156,10 @@ class CameraRecorder:
 
     async def stop_all(self, reason=None):
         """Stop every recording and return once all files are finished."""
-        await asyncio.gather(*(self.stop(camera, reason) for camera in list(self._active)))
+        await self._stop_recordings(list(self._active.values()), reason)
+
+    async def _stop_recordings(self, recordings, reason=None):
+        await asyncio.gather(*(self._stop_recording(r, reason) for r in recordings))
 
     async def stop_if_disk_low(self):
         """Stop every recording if disk space is low. Doesn't affect live video."""
@@ -183,7 +191,10 @@ class CameraRecorder:
             self._scheduled_stop = None
             if self._active:
                 print("No clients connected, stopping all recordings")
-                self._stop_task = asyncio.create_task(self.stop_all())
+                # Choose the recordings now, so that one started by a client
+                # returning before the task runs isn't stopped too.
+                recordings = list(self._active.values())
+                self._stop_task = asyncio.create_task(self._stop_recordings(recordings))
 
         self._scheduled_stop = asyncio.get_running_loop().call_later(delay, stop_now)
 
