@@ -5,6 +5,7 @@ import SportsEsportsIcon from "@mui/icons-material/SportsEsports";
 import { green, red } from "@mui/material/colors";
 import { useLocation } from "react-router-dom";
 
+import { useArmControl } from "../../contexts/ArmControlContext";
 import { useArmCommands } from "../../contexts/ArmCommandContext";
 import { useDriveCommands } from "../../contexts/DriveCommandContext";
 import { useConnectedGamepads } from "../../contexts/GamepadContext";
@@ -41,6 +42,7 @@ export default function GamepadPanel({openUp = false}) {
 
   // arm
   const [armCommands, setArmCommands] = useArmCommands();
+  const { controlsLocked: armControlsLocked } = useArmControl();
   const armConnectedOne = connectedGamepads.arm;
   const armAnimationIdRef = useRef(null);
   const armCommandsRef = useRef(armCommands);
@@ -246,7 +248,7 @@ export default function GamepadPanel({openUp = false}) {
 
     const differsEnough = (a, b, epsilon = 0.1) => Math.abs(a - b) > epsilon;
 
-    if (armConnectedOne == null) {
+    if (armControlsLocked || armConnectedOne == null) {
       return;
     }
 
@@ -432,7 +434,7 @@ export default function GamepadPanel({openUp = false}) {
         armAnimationIdRef.current = null;
       }
     };
-  }, [armConnectedOne, setArmCommands, setConnectedGamepads]);
+  }, [armConnectedOne, armControlsLocked, setArmCommands, setConnectedGamepads]);
 
   // Update connection status icon based on current view and gamepad connections
   const [info, setInfo] = useState("");
