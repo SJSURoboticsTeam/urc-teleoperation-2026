@@ -95,7 +95,7 @@ async def stop_autonomy(sio, message):
 def reply(status, reason=""):
     return {"status": status, "reason": reason, "state": get_state()}
 
-def register_rover_mode_events(sio, revoke_drive_control, stop_drive_motors):
+def register_rover_mode_events(sio, revoke_drive_control, revoke_arm_control, stop_drive_motors):
     async def start_autonomy():
         if state["source"] is None:
             return reply("ERROR", "No autonomy source is running")
@@ -104,8 +104,8 @@ def register_rover_mode_events(sio, revoke_drive_control, stop_drive_motors):
         if state["mode"] == AUTONOMY:
             return reply("OK")
         set_mode(AUTONOMY, READY, "Autonomy started")
-        # mode is AUTONOMY first, so nobody can take drive control back in between
-        await revoke_drive_control()
+        # Block both subsystems before either handover waits on hardware.
+        await asyncio.gather(revoke_arm_control(), revoke_drive_control())
         await log(sio, "Autonomy started")
         await broadcast(sio)
         return reply("OK")

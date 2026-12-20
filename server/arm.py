@@ -11,7 +11,8 @@ import datetime
 from collections import deque
 
 import can_serial
-from soft_stop import is_soft_stopped
+import arm_control
+import soft_stop
 
 _session_log = deque(maxlen=5000)
 _last_wrist_motor = {"pitch": None, "roll": None}  
@@ -491,39 +492,48 @@ def register_arm_events(sio, serial_ports):
         """
         MANUAL TX: send all joints from one payload
         """
-        if is_soft_stopped():
-            print(f"[{sid}] armCommands ignored: soft stop active")
-            return "ERROR"
-        if serial_ports["arm"]["port"] is None:
-            print(f"[{sid}] armCommands ignored: arm not connected")
+        stop_generation = soft_stop.stop_generation
+        if not arm_control.can_send_arm_commands(sid, stop_generation):
             return "ERROR"
 
-        arm_debug_log(f"manual:{sid}", f"[{sid}] armCommands payload: {data}")
-
-        joint_order = ["track", "shoulder", "elbow", "clamp"]  # wrist handled separately
-
-        for joint_name in joint_order:
-            if not should_send_joint(joint_name):
-                continue
-            value = data.get(joint_name, 0)
-            ok = await send_arm_joint(serial_ports, joint_name, value)
-            if not ok:
+        async with arm_control.command_lock:
+            # Ownership or a lockout may have changed while another command was writing.
+            if not arm_control.can_send_arm_commands(sid, stop_generation):
+                return "ERROR"
+            if serial_ports["arm"]["port"] is None:
+                print(f"[{sid}] armCommands ignored: arm not connected")
                 return "ERROR"
 
-        # wrist always sent together as a differential pair
-        if should_send_joint("pitch") or should_send_joint("roll"):
-            _last_wrist["pitch"] = data.get("pitch", 0)
-            _last_wrist["roll"] = data.get("roll", 0)
-            ok = await send_wrist_joints(
-                serial_ports,
-                _last_wrist["pitch"],
-                _last_wrist["roll"],
-            )
-            if not ok:
-                return "ERROR"
+            arm_debug_log(f"manual:{sid}", f"[{sid}] armCommands payload: {data}")
 
-        arm_debug_log(f"manual_ok:{sid}", f"[{sid}] armCommands sent successfully")
-        return "OK"
+            joint_order = ["track", "shoulder", "elbow", "clamp"]  # wrist handled separately
+
+            for joint_name in joint_order:
+                if not should_send_joint(joint_name):
+                    continue
+                if arm_control.arm_commands_paused(stop_generation):
+                    return "ERROR"
+                value = data.get(joint_name, 0)
+                ok = await send_arm_joint(serial_ports, joint_name, value)
+                if not ok:
+                    return "ERROR"
+
+            # wrist always sent together as a differential pair
+            if should_send_joint("pitch") or should_send_joint("roll"):
+                if arm_control.arm_commands_paused(stop_generation):
+                    return "ERROR"
+                _last_wrist["pitch"] = data.get("pitch", 0)
+                _last_wrist["roll"] = data.get("roll", 0)
+                ok = await send_wrist_joints(
+                    serial_ports,
+                    _last_wrist["pitch"],
+                    _last_wrist["roll"],
+                )
+                if not ok:
+                    return "ERROR"
+
+            arm_debug_log(f"manual_ok:{sid}", f"[{sid}] armCommands sent successfully")
+            return "OK"
 
     @sio.event
     async def armJointCommand(sid, data):
@@ -531,34 +541,39 @@ def register_arm_events(sio, serial_ports):
         AUTO TX: send only the updated joint
         For wrist joints, always sends both motors using last known values
         """
-        if is_soft_stopped():
-            print(f"[{sid}] armJointCommand ignored: soft stop active")
-            return "ERROR"
-        if serial_ports["arm"]["port"] is None:
-            print(f"[{sid}] armJointCommand ignored: arm not connected")
+        stop_generation = soft_stop.stop_generation
+        if not arm_control.can_send_arm_commands(sid, stop_generation):
             return "ERROR"
 
-        joint_name = data.get("joint")
-        value = data.get("value", 0)
+        async with arm_control.command_lock:
+            # Ownership or a lockout may have changed while another command was writing.
+            if not arm_control.can_send_arm_commands(sid, stop_generation):
+                return "ERROR"
+            if serial_ports["arm"]["port"] is None:
+                print(f"[{sid}] armJointCommand ignored: arm not connected")
+                return "ERROR"
 
-        arm_debug_log(f"joint:{joint_name}", f"[{sid}] armJointCommand payload: {data}")
+            joint_name = data.get("joint")
+            value = data.get("value", 0)
 
-        if not should_send_joint(joint_name):
-            print(f"[{sid}] armJointCommand skipped by test filter: {joint_name}")
-            return "OK"
+            arm_debug_log(f"joint:{joint_name}", f"[{sid}] armJointCommand payload: {data}")
 
-        if joint_name in ("pitch", "roll"):
-            # update whichever changed, then send both together
-            _last_wrist[joint_name] = value
-            ok = await send_wrist_joints(
-                serial_ports,
-                _last_wrist["pitch"],
-                _last_wrist["roll"],
-            )
-        else:
-            ok = await send_arm_joint(serial_ports, joint_name, value)
+            if not should_send_joint(joint_name):
+                print(f"[{sid}] armJointCommand skipped by test filter: {joint_name}")
+                return "OK"
 
-        return "OK" if ok else "ERROR"
+            if joint_name in ("pitch", "roll"):
+                # update whichever changed, then send both together
+                _last_wrist[joint_name] = value
+                ok = await send_wrist_joints(
+                    serial_ports,
+                    _last_wrist["pitch"],
+                    _last_wrist["roll"],
+                )
+            else:
+                ok = await send_arm_joint(serial_ports, joint_name, value)
+
+            return "OK" if ok else "ERROR"
 
     @sio.event
     async def armReadPosition(sid, data):
