@@ -185,7 +185,7 @@ export default function GamepadPanel({openUp = false}) {
         const newVel = {
           px: gp.buttons[15]?.pressed ? 1 : gp.buttons[14]?.pressed ? -1 : 0,
           py: gp.buttons[12]?.pressed ? 1 : gp.buttons[13]?.pressed ? -1 : 0,
-          wheelsx: gp.buttons[5]?.pressed ? 1 : gp.buttons[4]?.pressed ? -1 : 0,
+          wheels_x: gp.buttons[5]?.pressed ? 1 : gp.buttons[4]?.pressed ? -1 : 0,
         };
 
         // integrate in ref (real-time domain)
@@ -193,12 +193,12 @@ export default function GamepadPanel({openUp = false}) {
         //console.log(panAnglesRef);
         panAnglesRef.current.px += newVel.px * deltaTime * speed;
         panAnglesRef.current.py += newVel.py * deltaTime * speed;
-        panAnglesRef.current.wheelsx += newVel.wheelsx * deltaTime * speed;
+        panAnglesRef.current.wheels_x += newVel.wheels_x * deltaTime * speed;
 
         panAnglesRef.current.px = clamp(panAnglesRef.current.px, -90, 90);
         panAnglesRef.current.py = clamp(panAnglesRef.current.py, -90, 90);
-        panAnglesRef.current.wheelsx = clamp(
-          panAnglesRef.current.wheelsx,
+        panAnglesRef.current.wheels_x = clamp(
+          panAnglesRef.current.wheels_x,
           -90,
           90,
         );
@@ -206,7 +206,7 @@ export default function GamepadPanel({openUp = false}) {
         // publish to context (UI domain)
         const px = Math.round(panAnglesRef.current.px);
         const py = Math.round(panAnglesRef.current.py);
-        const wheels_x = Math.round(panAnglesRef.current.wheelsx);
+        const wheels_x = Math.round(panAnglesRef.current.wheels_x);
         setMastCommands((prev) => {
           if (!prev) return { px, py, panSpeed: speed, wheels_x };
           if (prev.px === px && prev.py === py && prev.wheels_x === wheels_x)
