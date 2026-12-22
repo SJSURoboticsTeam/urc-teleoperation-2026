@@ -107,6 +107,7 @@ class RtkController:
         self._overflow = 0  # frames lost to a full queue; only the reader thread writes it
         self._last_ack = None
         self._base_pos_seen = False
+        self._resync = False  # a delivery failed: frames discarded while waiting for the next 1005 count as dropped
         self.rover = {"forwarded": 0, "dropped": 0, "lastResult": "NONE"}
         self._mock_start = None
         self._mock_valid_at = None
@@ -200,6 +201,7 @@ class RtkController:
         self._overflow = 0
         self._last_ack = None
         self._base_pos_seen = False
+        self._resync = False
         self._queue.clear()
 
     def _enqueue(self, raw: bytes):
@@ -215,6 +217,13 @@ class RtkController:
         status = result.get("status") if isinstance(result, dict) else None
         self.rover["lastResult"] = status if status in RESULTS else "ERROR"
         self._last_ack = time.monotonic()
+        if status != "OK":
+            self._delivery_failed()
+
+    def _delivery_failed(self):
+        # The rover may have missed the 1005, so close the gate until the next one (sent once a second).
+        self._base_pos_seen = False
+        self._resync = True
 
     @staticmethod
     def _batches(frames):
@@ -232,6 +241,7 @@ class RtkController:
         client = robot_link["client"]
         if client is None or not client.connected:
             self.rover["dropped"] += len(frames)
+            self._delivery_failed()
             return
         try:
             await asyncio.wait_for(
@@ -239,6 +249,7 @@ class RtkController:
             self.rover["forwarded"] += len(frames)
         except Exception:
             self.rover["dropped"] += len(frames)
+            self._delivery_failed()
 
     async def _forward_once(self):
         if self.offline and self._mock_start is not None and time.monotonic() - self._mock_frame_at >= MOCK_FRAME_PERIOD_S:
@@ -257,15 +268,23 @@ class RtkController:
         # as dropped) until the survey is valid and a fresh 1005 has arrived.
         if not valid:
             self._base_pos_seen = False
+            self._resync = False
             return
         if not self._base_pos_seen:
             start = next((i for i, f in enumerate(frames) if rtcm_type(f) == RTCM_BASE_POSITION), None)
+            if self._resync:  # frames lost after a failed delivery, not held back by the survey
+                self.rover["dropped"] += len(frames) if start is None else start
             if start is None:
                 return
             self._base_pos_seen = True
+            self._resync = False
             frames = frames[start:]
-        for batch in self._batches(frames):
+        batches = list(self._batches(frames))
+        for i, batch in enumerate(batches):
             await self._send(batch)
+            if not self._base_pos_seen:  # delivery failed: the rest must wait for the next 1005
+                self.rover["dropped"] += sum(len(b) for b in batches[i + 1:])
+                break
 
     async def forward_loop(self):
         while True:
