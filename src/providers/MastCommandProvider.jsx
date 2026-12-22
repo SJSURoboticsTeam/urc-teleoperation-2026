@@ -33,6 +33,19 @@ export default function MastCommandProvider({ children }) {
     });
   }, [serverConnected, panAnglesRef]);
 
+    const recenter = useCallback(() => {
+
+    panAnglesRef.current.px = 0;
+    panAnglesRef.current.py = 0;
+    panAnglesRef.current.wheelsx = 0;
+    setMastCommands((prev) => ({
+      ...prev,
+      px: 0,
+      py: 0,
+      wheelsx: 0,
+    }));
+  }, [panAnglesRef]);
+
   useEffect(() => {
     // if the controller disconnects, disable auto tx for safety
     if (driveConnectedOne == null) {
@@ -66,8 +79,8 @@ export default function MastCommandProvider({ children }) {
   // re-render alone doesn't re-render every reader. The ref and setter never
   // change identity.
   const value = useMemo(
-    () => ({ panAnglesRef, mastCommands, setMastCommands, handleManualTx }),
-    [mastCommands, handleManualTx],
+    () => ({ panAnglesRef, mastCommands, recenter, setMastCommands, handleManualTx }),
+    [mastCommands, handleManualTx, recenter],
   );
   return (
     <MastCommandContext.Provider value={value}>

@@ -9,12 +9,9 @@ import {
   Slider,
 } from "@mui/material";
 import { useMastCommands } from "../../contexts/MastCommandContext.jsx";
-import { useState, useEffect, useRef } from "react";
 import { useConnectionStatus } from "../../contexts/ConnectionContext";
 import RocketLaunchIcon from "@mui/icons-material/RocketLaunch";
 import HourglassBottomIcon from "@mui/icons-material/HourglassBottom";
-
-const HEADER_HEIGHT = 56;
 
 export default function ServoManager({
   openPane,
@@ -23,36 +20,15 @@ export default function ServoManager({
 }) {
   // until we get a 4th servo with firmware wheels_x will be mapped to scout,
   // while wheels and mast will share the horizontal axis
-  const { mastCommands, setMastCommands, panAnglesRef, handleManualTx } =
+  const { mastCommands, setMastCommands, handleManualTx, recenter } =
     useMastCommands();
   const { px: panX, py: panY, wheels_x, panSpeed } = mastCommands;
 
-  // refs update whenever mast panning changes
-  const panXRef = useRef(panX);
-  const panYRef = useRef(panY);
-  const wheelsXRef = useRef(wheels_x);
-
-  // controlsLocked logic is here but is intentionally FALSE because servos should always operate.
-  const controlsLocked = false;
 
   const isZero = () => {
     // used for recenter button that lights up is an angle isn't zero
     return panX === 0 && panY === 0 && wheels_x === 0;
   };
-
-  useEffect(() => {
-    panXRef.current = panX;
-  }, [panX]);
-
-  useEffect(() => {
-    panYRef.current = panY;
-  }, [panY]);
-
-  useEffect(() => {
-    wheelsXRef.current = wheels_x;
-  }, [wheels_x]);
-
-
 
   const { robotConnected: serverConnected } = useConnectionStatus();
 
@@ -63,7 +39,7 @@ export default function ServoManager({
     }));
   };
 
-  const VelocityItem = ({ value, value2, label, locked }) => (
+  const VelocityItem = ({ value, value2, label }) => (
     <Box
       sx={{
         fontSize: "1rem",
@@ -82,7 +58,6 @@ export default function ServoManager({
         px: "0.75em",
         whiteSpace: "nowrap",
         fontVariantNumeric: "tabular-nums",
-        opacity: locked ? 0.55 : 1,
       }}
     >
       <Typography variant="caption">{label}</Typography>
@@ -143,7 +118,7 @@ export default function ServoManager({
 
           <Box
             sx={{
-              height: HEADER_HEIGHT,
+              height: 56,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -165,7 +140,6 @@ export default function ServoManager({
                 valueLabelDisplay="auto"
                 valueLabelFormat={(value) => `Pan Speed: ${value}`}
                 sx={{ width: 200 }}
-                disabled={controlsLocked}
               />
               <RocketLaunchIcon sx={{ fontSize: 30, color: "black" }} />
             </Stack>
@@ -209,7 +183,7 @@ export default function ServoManager({
                 variant="contained"
                 onClick={handleManualTx}
                 sx={{ whiteSpace: "nowrap" }}
-                disabled={controlsLocked || !serverConnected}
+                disabled={ !serverConnected}
               >
                 MANUAL TX
               </Button>
@@ -217,7 +191,7 @@ export default function ServoManager({
                 variant="contained"
                 onClick={recenter}
                 sx={{ whiteSpace: "nowrap" }}
-                disabled={controlsLocked || isZero()}
+                disabled={ isZero()}
               >
                 RECENTER
               </Button>
