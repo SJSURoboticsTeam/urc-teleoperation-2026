@@ -59,6 +59,8 @@ export default function GamepadPanel({openUp = false}) {
         setConnectedGamepads((prev) => ({
           ...prev,
           driveGPList: { ...prev.driveGPList, [gp.index]: gp },
+          // Auto-select only when no drive pad is active, so a new pad never takes over control
+          drive: prev.drive ?? gp.index,
         }));
       } else if (/EXTREME/i.test(gp.id)) {
         console.log("Added arm gamepad:", id, gp.mapping);
