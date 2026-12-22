@@ -50,17 +50,11 @@ function deliveryText(status) {
   const dropped = rover.dropped > 0 ? ` (${rover.dropped} dropped)` : "";
   if (!rover.linked) return { text: `Rover link down${dropped}`, color: "error.main" };
   if (state !== "active") return { text: "Holding until survey is valid", color: "text.secondary" };
+  if (rover.lastResult === "NO_GPS") return { text: `Rover GPS not connected${dropped}`, color: "warning.main" };
+  if (rover.lastResult === "ERROR") return { text: `Rover rejected corrections${dropped}`, color: "error.main" };
   if (!rover.forwarding) return { text: "Waiting for base position", color: "text.secondary" };
-  switch (rover.lastResult) {
-    case "OK":
-      return { text: `Delivered to rover${dropped}`, color: "success.main" };
-    case "NO_GPS":
-      return { text: `Rover GPS not connected${dropped}`, color: "warning.main" };
-    case "ERROR":
-      return { text: `Rover rejected corrections${dropped}`, color: "error.main" };
-    default:
-      return { text: `Waiting for rover${dropped}`, color: "text.secondary" };
-  }
+  if (rover.lastResult === "OK") return { text: `Delivered to rover${dropped}`, color: "success.main" };
+  return { text: `Waiting for rover${dropped}`, color: "text.secondary" };
 }
 
 function Row({ label, children }) {
