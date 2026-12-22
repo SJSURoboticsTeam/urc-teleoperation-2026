@@ -17,9 +17,47 @@ CAN_BITRATE_CMD = 'S8'
 
 class CanSerial(serial.Serial):
 
-    def __init__(self, port):
-        super().__init__(port, 115200, rtscts=False, dsrdtr=False)
+    # New CANUSB firmware runs at 2,000,000 baud; older firmware runs at 115,200.
+    DEVICE_BAUD_RATES = (2000000, 115200)
 
+    def __init__(self, port):
+        self._open_at_device_baud(port)
+
+        # Set up CAN speed before opening the channel
+        self.write(f'{CAN_BITRATE_CMD}\r'.encode())
+        resp = self.read_can(0.5)
+        # print(f"CANUSB SPEED RESPONSE: {resp!r}")
+        if resp != b"\r":
+            raise ValueError(f"CANUSB rejected bitrate {CAN_BITRATE_CMD}: {resp!r}")
+
+        # Opens the CAN port
+        self.write(b'O\r')
+        resp = self.read_can(0.5)
+        # print(f"CANUSB OPEN RESPONSE: {resp!r}")
+        if resp != b"\r":
+            raise ValueError(f"CANUSB rejected open command: {resp!r}")
+
+    def _open_at_device_baud(self, port):
+        """Open the port at the first baud rate the CANUSB answers at.
+
+        Only silence or a bad reply moves on to the next rate. Errors after
+        this (bitrate or channel-open rejections) are not retried here.
+        """
+        for i, baud in enumerate(self.DEVICE_BAUD_RATES):
+            serial.Serial.__init__(self, port, baud, rtscts=False, dsrdtr=False)
+            # Set the timeout once before any write: changing it while a reply
+            # is in flight reconfigures the port and drops the reply.
+            self.timeout = 0.5
+            try:
+                self._reset_and_check_version()
+                print("BAUDRATE: " + str(baud))
+                return
+            except ValueError:
+                self.close()
+                if i == len(self.DEVICE_BAUD_RATES) - 1:
+                    raise
+
+    def _reset_and_check_version(self):
         # Reset device before initializing
         self.dtr = False
         self.rts = False
@@ -49,22 +87,9 @@ class CanSerial(serial.Serial):
         if not resp.startswith(b"V") or not resp.endswith(b"\r"):
             raise ValueError(f"Invalid CANUSB version response: {resp!r}")
 
-        # Set up CAN speed before opening the channel
-        self.write(f'{CAN_BITRATE_CMD}\r'.encode())
-        resp = self.read_can(0.5)
-        # print(f"CANUSB SPEED RESPONSE: {resp!r}")
-        if resp != b"\r":
-            raise ValueError(f"CANUSB rejected bitrate {CAN_BITRATE_CMD}: {resp!r}")
-
-        # Opens the CAN port
-        self.write(b'O\r')
-        resp = self.read_can(0.5)
-        # print(f"CANUSB OPEN RESPONSE: {resp!r}")
-        if resp != b"\r":
-            raise ValueError(f"CANUSB rejected open command: {resp!r}")
-
     def read_can(self, timeout):
-        self.timeout = timeout
+        if self.timeout != timeout:
+            self.timeout = timeout
         response = bytearray()
 
         # CAN232 status failures return BELL (ASCII 7) without a CR.
