@@ -165,7 +165,7 @@ export default function ServoManager({
                 />
               }
               label="AUTO TX"
-              componentsProps={{
+              slotProps={{
                 typography: {
                   sx: { whiteSpace: "nowrap", color: "black" },
                 },

@@ -1,9 +1,9 @@
 import { MastCommandContext } from "../contexts/MastCommandContext";
 import { useMemo, useState, useRef, useEffect, useCallback } from "react";
-import { useConnectionStatus } from "../../contexts/ConnectionContext";
-import { useConnectedGamepads } from "../../contexts/GamepadContext.jsx";
-import { robotsocket } from "../socket.io/socket";
-import { FrameRateConstant } from "../gamepad/FrameRateConstant.js";
+import { useConnectionStatus } from "../contexts/ConnectionContext.jsx";
+import { useConnectedGamepads } from "../contexts/GamepadContext.jsx";
+import { robotsocket } from "../components/socket.io/socket.jsx";
+import { FrameRateConstant } from "../components/gamepad/FrameRateConstant.js";
 
 // Import in App.jsx and wrap around components that need access to it
 export default function MastCommandProvider({ children }) {

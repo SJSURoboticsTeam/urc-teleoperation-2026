@@ -292,7 +292,7 @@ export default function DriveManualInput({
                 />
               }
               label="AUTO TX"
-              componentsProps={{
+              slotProps={{
                 typography: {
                   sx: { whiteSpace: "nowrap" },
                 },
