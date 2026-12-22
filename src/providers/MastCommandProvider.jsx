@@ -19,7 +19,7 @@ export default function MastCommandProvider({ children }) {
   const [connectedGamepads] = useConnectedGamepads();
   const driveConnectedOne = connectedGamepads.drive;
 
-  const panAnglesRef = useRef({ px: 0, py: 0, wheelsx: 0 });
+  const panAnglesRef = useRef({ px: 0, py: 0, wheels_x: 0 });
 
   const handleManualTx = useCallback(() => {
     if (!serverConnected) return;
@@ -27,9 +27,9 @@ export default function MastCommandProvider({ children }) {
     console.log("Manual TX");
 
     robotsocket.emit("mastCommands", {
-      xVel: panAnglesRef.px.current,
-      yVel: panAnglesRef.py.current,
-      wheels_x: panAnglesRef.wheels_x.current,
+      xVel: Math.round(panAnglesRef.current.px),
+      yVel: Math.round(panAnglesRef.current.py),
+      wheels_x: Math.round(panAnglesRef.current.wheels_x),
     });
   }, [serverConnected, panAnglesRef]);
 
@@ -37,12 +37,12 @@ export default function MastCommandProvider({ children }) {
 
     panAnglesRef.current.px = 0;
     panAnglesRef.current.py = 0;
-    panAnglesRef.current.wheelsx = 0;
+    panAnglesRef.current.wheels_x = 0;
     setMastCommands((prev) => ({
       ...prev,
       px: 0,
       py: 0,
-      wheelsx: 0,
+      wheels_x: 0,
     }));
   }, [panAnglesRef]);
 
@@ -67,14 +67,14 @@ export default function MastCommandProvider({ children }) {
       }
 
       robotsocket.emit("mastCommands", {
-        xVel: panAnglesRef.px.current,
-        yVel: panAnglesRef.py.current,
-        wheels_x: panAnglesRef.wheelsx.current,
+        xVel: Math.round(panAnglesRef.current.px),
+        yVel: Math.round(panAnglesRef.current.py),
+        wheels_x: Math.round(panAnglesRef.current.wheels_x),
       });
     }, FrameRateConstant);
 
     return () => clearInterval(interval);
-  }, [mastCommands, serverConnected, driveConnectedOne]);
+  }, [mastCommands.autotx, serverConnected, driveConnectedOne]);
   // Keep the same value object until mastCommands changes, so a provider
   // re-render alone doesn't re-render every reader. The ref and setter never
   // change identity.
