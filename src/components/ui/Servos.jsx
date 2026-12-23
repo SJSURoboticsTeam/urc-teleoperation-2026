@@ -1,0 +1,204 @@
+import {
+  Typography,
+  Box,
+  Button,
+  FormControl,
+  FormControlLabel,
+  Switch,
+  Stack,
+  Slider,
+} from "@mui/material";
+import { useMastCommands } from "../../contexts/MastCommandContext.jsx";
+import { useConnectionStatus } from "../../contexts/ConnectionContext";
+import RocketLaunchIcon from "@mui/icons-material/RocketLaunch";
+import HourglassBottomIcon from "@mui/icons-material/HourglassBottom";
+
+export default function ServoManager({
+  openPane,
+  setOpenPane,
+  openUp = false,
+}) {
+  // until we get a 4th servo with firmware wheels_x will be mapped to scout,
+  // while wheels and mast will share the horizontal axis
+  const { mastCommands, setMastCommands, handleManualTx, recenter } =
+    useMastCommands();
+  const { px: panX, py: panY, wheels_x, panSpeed } = mastCommands;
+
+
+  const isZero = () => {
+    // used for recenter button that lights up is an angle isn't zero
+    return panX === 0 && panY === 0 && wheels_x === 0;
+  };
+
+  const { robotConnected: serverConnected } = useConnectionStatus();
+
+  const handlePanSpeedChange = (_, value) => {
+    setMastCommands((prev) => ({
+      ...prev,
+      panSpeed: value,
+    }));
+  };
+
+  const VelocityItem = ({ value, value2, label }) => (
+    <Box
+      sx={{
+        fontSize: "1rem",
+        width: "max-content",
+        height: "2.5em",
+        border: "0.125em solid white",
+        borderRadius: "0.5em",
+        display: "grid",
+        // Use the same width and gap for each signed angle, even in the two-angle badge.
+        gridTemplateColumns: "max-content",
+        gridAutoColumns: "3.5ch",
+        gridAutoFlow: "column",
+        columnGap: "0.5em",
+        alignItems: "center",
+        justifyItems: "center",
+        px: "0.75em",
+        whiteSpace: "nowrap",
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      <Typography variant="caption">{label}</Typography>
+      <Typography variant="body1">{value}</Typography>
+      {value2 !== undefined && (
+        <Typography variant="body1">{value2}</Typography>
+      )}
+    </Box>
+  );
+
+  return (
+    <div
+      onMouseEnter={() => setOpenPane("ServoManager")}
+      onMouseLeave={() => setOpenPane("None")}
+      // needed to detect hover and placement of popup
+      style={{ position: "relative", cursor: "pointer", textAlign: "center" }}
+    >
+      <span
+        style={{
+          whiteSpace: "pre-wrap",
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 4,
+          marginRight: 20,
+        }}
+      >
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "center",
+            gap: 1,
+          }}
+        >
+          <VelocityItem value={panX} value2={panY} label="Mast" />
+          <VelocityItem value={panX} label="Wheels" />
+          <VelocityItem value={wheels_x} label="Scout" />
+        </Box>
+      </span>
+
+      {openPane == "ServoManager" && (
+        <div
+          style={{
+            position: "absolute",
+            // open above the anchor when the bar is at the bottom of the screen
+            ...(openUp ? { bottom: "100%" } : { top: "100%" }),
+            left: "50%",
+            transform: "translateX(-50%)",
+            background: "white",
+            border: "1px solid gray",
+            padding: "10px",
+            minWidth: "450px",
+            borderRadius: "12px",
+          }}
+        >
+          <Typography sx={{ color: "black" }} variant="h6">
+            SERVO MANAGER
+          </Typography>
+
+          <Box
+            sx={{
+              height: 56,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Stack
+              spacing={2}
+              direction="row"
+              sx={{ alignItems: "center", mb: 1 }}
+            >
+              <HourglassBottomIcon sx={{ fontSize: 30, color: "black" }} />
+              <Slider
+                step={10}
+                marks
+                value={panSpeed}
+                onChange={handlePanSpeedChange}
+                min={10}
+                max={100}
+                valueLabelDisplay="auto"
+                valueLabelFormat={(value) => `Pan Speed: ${value}`}
+                sx={{ width: 200 }}
+              />
+              <RocketLaunchIcon sx={{ fontSize: 30, color: "black" }} />
+            </Stack>
+          </Box>
+
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={mastCommands.autotx}
+                  onChange={(e) =>
+                    setMastCommands((prev) => ({
+                      ...prev,
+                      autotx: e.target.checked,
+                    }))
+                  }
+                />
+              }
+              label="AUTO TX"
+              slotProps={{
+                typography: {
+                  sx: { whiteSpace: "nowrap", color: "black" },
+                },
+              }}
+            />
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 1,
+              }}
+            >
+              <Button
+                variant="contained"
+                onClick={handleManualTx}
+                sx={{ whiteSpace: "nowrap" }}
+                disabled={ !serverConnected}
+              >
+                MANUAL TX
+              </Button>
+              <Button
+                variant="contained"
+                onClick={recenter}
+                sx={{ whiteSpace: "nowrap" }}
+                disabled={ isZero()}
+              >
+                RECENTER
+              </Button>
+            </Box>
+          </Box>
+        </div>
+      )}
+    </div>
+  );
+}

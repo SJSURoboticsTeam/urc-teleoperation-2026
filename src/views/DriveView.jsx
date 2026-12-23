@@ -47,7 +47,7 @@ export default function DriveComponents() {
             )}
             {showControlWarning && (
               <Box component="span" sx={{ color: "warning.main" }}>
-                No drive control: take it from STATUS (mast still works).
+                No drive control: take it from STATUS.
               </Box>
             )}
           </Typography>
