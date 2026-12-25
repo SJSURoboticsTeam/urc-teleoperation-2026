@@ -8,6 +8,7 @@ TELEOPERATION = "TELEOPERATION"
 AUTONOMY = "AUTONOMY"
 
 # phases inside AUTONOMY
+STARTING = "STARTING"
 READY = "READY"
 NAVIGATING = "NAVIGATING"
 ARRIVED = "ARRIVED"
@@ -102,10 +103,21 @@ def register_rover_mode_events(sio, revoke_drive_control, revoke_arm_control, st
         if is_soft_stopped():
             return reply("DENIED", "Soft Stop is active")
         if state["mode"] == AUTONOMY:
+            if state["phase"] == STARTING:
+                return reply("DENIED", "Control handover in progress")
             return reply("OK")
+        # Block manual commands immediately, but keep tasks gated until handover.
+        set_mode(AUTONOMY, STARTING, "Waiting for control handover")
+        startup_id = run_id
+        try:
+            await asyncio.gather(revoke_arm_control(), revoke_drive_control(), broadcast(sio))
+        except Exception:
+            if run_id == startup_id:
+                await stop_autonomy(sio, "Control handover failed")
+            raise
+        if run_id != startup_id:
+            return reply("DENIED", "Autonomy startup superseded")
         set_mode(AUTONOMY, READY, "Autonomy started")
-        # Block both subsystems before either handover waits on hardware.
-        await asyncio.gather(revoke_arm_control(), revoke_drive_control())
         await log(sio, "Autonomy started")
         await broadcast(sio)
         return reply("OK")
