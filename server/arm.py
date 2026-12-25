@@ -483,7 +483,6 @@ def parse_arm_data(data, serial_ports):
     return None
 
 def valid_wrist_target(data):
-    # Both targets must come from this station, even when only one axis changed.
     for axis in ("pitch", "roll"):
         value = data.get(axis)
         if type(value) not in (int, float) or not math.isfinite(value):
@@ -502,7 +501,6 @@ def register_arm_events(sio, serial_ports):
             return "ERROR"
 
         async with arm_control.command_lock:
-            # Ownership or a lockout may have changed while another command was writing.
             if not arm_control.can_send_arm_commands(sid, stop_generation):
                 return "ERROR"
             if serial_ports["arm"]["port"] is None:
@@ -527,7 +525,6 @@ def register_arm_events(sio, serial_ports):
                 if not ok:
                     return "ERROR"
 
-            # wrist always sent together as a differential pair
             if send_wrist:
                 if arm_control.arm_commands_paused(stop_generation):
                     return "ERROR"
@@ -549,7 +546,6 @@ def register_arm_events(sio, serial_ports):
             return "ERROR"
 
         async with arm_control.command_lock:
-            # Ownership or a lockout may have changed while another command was writing.
             if not arm_control.can_send_arm_commands(sid, stop_generation):
                 return "ERROR"
             if serial_ports["arm"]["port"] is None:

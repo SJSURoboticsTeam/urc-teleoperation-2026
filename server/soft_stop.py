@@ -1,7 +1,6 @@
 """Server-authoritative Soft Stop: a software e-stop lockout shared by every client."""
 
 soft_stop_active = False
-# Invalidate queued arm commands even if controls resume before their turn.
 stop_generation = 0
 
 

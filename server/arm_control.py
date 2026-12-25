@@ -48,7 +48,6 @@ async def release_arm_control(sio, sid):
         return False
     if release_task is None:
         release_task = asyncio.create_task(_finish_release(sio))
-    # A disconnect can cancel a caller while the serial worker is still writing.
     return await asyncio.shield(release_task)
 
 

@@ -144,7 +144,6 @@ export default function ArmView() {
     }
   }, [armCommands, initializedDefaults, setArmCommands]);
 
-  // Require the operator to re-enable Auto TX after any lockout.
   useEffect(() => {
     if (controlsLocked && txon) {
       settxon(false);
@@ -219,7 +218,6 @@ export default function ArmView() {
 
         if (valuesDiffer(current[joint], previous[joint], epsilon)) {
           if (joint === "pitch" || joint === "roll") {
-            // A single update drives both wrist motors, even if both axes changed.
             if (wristSent) return;
             robotsocket.emit("armJointCommand", {
               joint,

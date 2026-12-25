@@ -106,7 +106,6 @@ def register_rover_mode_events(sio, revoke_drive_control, revoke_arm_control, st
             if state["phase"] == STARTING:
                 return reply("DENIED", "Control handover in progress")
             return reply("OK")
-        # Block manual commands immediately, but keep tasks gated until handover.
         set_mode(AUTONOMY, STARTING, "Waiting for control handover")
         startup_id = run_id
         try:

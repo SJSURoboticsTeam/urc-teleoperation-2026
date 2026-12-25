@@ -61,7 +61,6 @@ export default function ArmControlProvider({ children }) {
     if (!mySid || pending) return;
     let cancelled = false;
     let timer;
-    // Broadcasts are immediate. Periodic snapshots repair missed events.
     function refresh() {
       if (robotsocket.id !== mySid) return;
       const before = revision.current;
