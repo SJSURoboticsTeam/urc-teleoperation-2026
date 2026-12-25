@@ -251,6 +251,9 @@ async def connectRoverPeripheral(sid, line, id):
                 port = await asyncio.to_thread(UartDriveSerial, id)
             elif line == "gps":
                 port = await asyncio.to_thread(ZEDF9P, id, 57600)
+            elif line == "arm":
+                # Arm handover waits for the actual serial write to finish.
+                port = await asyncio.to_thread(CanSerial, id, write_timeout=1)
             else:
                 port = await asyncio.to_thread(CanSerial, id)
 

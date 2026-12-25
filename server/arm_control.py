@@ -6,7 +6,7 @@ import rover_mode
 import soft_stop
 
 controller_sid = None
-releasing = False
+release_task = None
 command_lock = asyncio.Lock()
 
 
@@ -25,28 +25,36 @@ def arm_commands_paused(stop_generation):
 def can_send_arm_commands(sid, stop_generation):
     return (
         controller_sid == sid
-        and not releasing
+        and release_task is None
         and not arm_commands_paused(stop_generation)
     )
 
 
-async def release_arm_control(sio, sid):
-    """Close command admission and wait for the active write before handing over."""
-    global controller_sid, releasing
-    if controller_sid is None or controller_sid != sid or releasing:
-        return False
-
-    releasing = True
+async def _finish_release(sio):
+    global controller_sid, release_task
     try:
         async with command_lock:
             controller_sid = None
             await sio.emit("armControlState", get_arm_control_state())
     finally:
-        releasing = False
+        release_task = None
     return True
 
 
+async def release_arm_control(sio, sid):
+    """Close admission immediately and share the handover with concurrent callers."""
+    global release_task
+    if controller_sid is None or controller_sid != sid:
+        return False
+    if release_task is None:
+        release_task = asyncio.create_task(_finish_release(sio))
+    # A disconnect can cancel a caller while the serial worker is still writing.
+    return await asyncio.shield(release_task)
+
+
 async def revoke_arm_control(sio):
+    if release_task is not None:
+        return await asyncio.shield(release_task)
     return await release_arm_control(sio, controller_sid)
 
 
@@ -60,7 +68,7 @@ def register_arm_control_events(sio):
         global controller_sid
         if rover_mode.state["mode"] == rover_mode.AUTONOMY:
             return {"status": "DENIED", "reason": "Autonomy is running", **get_arm_control_state()}
-        if releasing:
+        if release_task is not None:
             return {"status": "DENIED", "reason": "Arm control is being released", **get_arm_control_state()}
         if controller_sid == sid:
             return {"status": "OK", **get_arm_control_state()}
