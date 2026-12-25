@@ -209,15 +209,24 @@ export default function ArmView() {
       const current = armCommandsRef.current;
       const previous = prevArmCommandsRef.current;
       let sentAny = false;
+      let wristSent = false;
 
       ARM_JOINT_KEYS.forEach((joint) => {
         const epsilon = ARM_CHANGE_EPSILON[joint] ?? 0.1;
 
         if (valuesDiffer(current[joint], previous[joint], epsilon)) {
-          robotsocket.emit("armJointCommand", {
-            joint,
-            value: current[joint],
-          });
+          if (joint === "pitch" || joint === "roll") {
+            // A single update drives both wrist motors, even if both axes changed.
+            if (wristSent) return;
+            robotsocket.emit("armJointCommand", {
+              joint,
+              pitch: current.pitch,
+              roll: current.roll,
+            });
+            wristSent = true;
+          } else {
+            robotsocket.emit("armJointCommand", { joint, value: current[joint] });
+          }
 
           emitCounterRef.current.joint += 1;
           pulseJoint(joint);

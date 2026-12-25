@@ -8,6 +8,7 @@
 import asyncio
 import time
 import datetime
+import math
 from collections import deque
 
 import can_serial
@@ -481,12 +482,16 @@ def parse_arm_data(data, serial_ports):
     # Ignore unrelated CAN traffic for now
     return None
 
+def valid_wrist_target(data):
+    # Both targets must come from this station, even when only one axis changed.
+    for axis in ("pitch", "roll"):
+        value = data.get(axis)
+        if type(value) not in (int, float) or not math.isfinite(value):
+            return False
+    return True
+
+
 def register_arm_events(sio, serial_ports):
-
-    # _last_wrist lives here (closure scope) so it persists across calls
-    # AUTO TX sends one joint at a time, but wrist needs both motors together
-    _last_wrist = {"pitch": 0.0, "roll": 0.0}
-
     @sio.event
     async def armCommands(sid, data):
         """
@@ -504,6 +509,10 @@ def register_arm_events(sio, serial_ports):
                 print(f"[{sid}] armCommands ignored: arm not connected")
                 return "ERROR"
 
+            send_wrist = should_send_joint("pitch") or should_send_joint("roll")
+            if not isinstance(data, dict) or (send_wrist and not valid_wrist_target(data)):
+                return "ERROR"
+
             arm_debug_log(f"manual:{sid}", f"[{sid}] armCommands payload: {data}")
 
             joint_order = ["track", "shoulder", "elbow", "clamp"]  # wrist handled separately
@@ -519,16 +528,10 @@ def register_arm_events(sio, serial_ports):
                     return "ERROR"
 
             # wrist always sent together as a differential pair
-            if should_send_joint("pitch") or should_send_joint("roll"):
+            if send_wrist:
                 if arm_control.arm_commands_paused(stop_generation):
                     return "ERROR"
-                _last_wrist["pitch"] = data.get("pitch", 0)
-                _last_wrist["roll"] = data.get("roll", 0)
-                ok = await send_wrist_joints(
-                    serial_ports,
-                    _last_wrist["pitch"],
-                    _last_wrist["roll"],
-                )
+                ok = await send_wrist_joints(serial_ports, data["pitch"], data["roll"])
                 if not ok:
                     return "ERROR"
 
@@ -539,7 +542,7 @@ def register_arm_events(sio, serial_ports):
     async def armJointCommand(sid, data):
         """
         AUTO TX: send only the updated joint
-        For wrist joints, always sends both motors using last known values
+        Wrist updates include both pitch and roll from the current owner.
         """
         stop_generation = soft_stop.stop_generation
         if not arm_control.can_send_arm_commands(sid, stop_generation):
@@ -553,6 +556,8 @@ def register_arm_events(sio, serial_ports):
                 print(f"[{sid}] armJointCommand ignored: arm not connected")
                 return "ERROR"
 
+            if not isinstance(data, dict):
+                return "ERROR"
             joint_name = data.get("joint")
             value = data.get("value", 0)
 
@@ -563,13 +568,9 @@ def register_arm_events(sio, serial_ports):
                 return "OK"
 
             if joint_name in ("pitch", "roll"):
-                # update whichever changed, then send both together
-                _last_wrist[joint_name] = value
-                ok = await send_wrist_joints(
-                    serial_ports,
-                    _last_wrist["pitch"],
-                    _last_wrist["roll"],
-                )
+                if not valid_wrist_target(data):
+                    return "ERROR"
+                ok = await send_wrist_joints(serial_ports, data["pitch"], data["roll"])
             else:
                 ok = await send_arm_joint(serial_ports, joint_name, value)
 
