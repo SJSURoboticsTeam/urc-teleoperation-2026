@@ -46,6 +46,8 @@ export default function ArmView() {
 
   const {
     connected,
+    synced,
+    syncError,
     hasControl,
     controlledByOther,
     controlsLocked,
@@ -59,6 +61,7 @@ export default function ArmView() {
 
   let controlStatus = "Arm control available";
   if (!connected) controlStatus = "Rover disconnected";
+  else if (!synced) controlStatus = syncError || "Syncing arm control…";
   else if (hasControl) controlStatus = "You have arm control";
   else if (controlledByOther) controlStatus = "Another station has arm control";
   else if (!canRequestControl) controlStatus = "Arm control unavailable during autonomy";

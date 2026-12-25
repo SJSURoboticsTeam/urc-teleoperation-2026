@@ -11,7 +11,7 @@ command_lock = asyncio.Lock()
 
 
 def get_arm_control_state():
-    return {"controllerSid": controller_sid}
+    return {"armProtocol": 1, "controllerSid": controller_sid}
 
 
 def arm_commands_paused(stop_generation):
