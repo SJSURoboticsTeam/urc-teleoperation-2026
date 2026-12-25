@@ -5,6 +5,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from starlette.responses import FileResponse, PlainTextResponse
+from starlette.routing import Route
+
 from video import MediaMTXHost, camera_names
 
 MediaMTXRtspPort = 8554
@@ -173,6 +176,34 @@ class CameraRecorder:
         except FileNotFoundError:
             pass  # the first recording hasn't created the folder yet
 
+    async def list_files(self):
+        """Return every saved recording, newest first."""
+        live = {r.path.name for r in self._active.values() if r.path}
+        files = await asyncio.to_thread(self._scan_files)
+        for file in files:
+            file["recording"] = file["name"] in live
+        return files
+
+    def _scan_files(self):
+        files = []
+        for path in self.directory.glob("*.mkv"):  # yields nothing if the folder doesn't exist yet
+            try:
+                stat = path.stat()
+            except OSError:
+                continue  # deleted while listing
+            files.append({"name": path.name, "size": stat.st_size, "modified": stat.st_mtime})
+        files.sort(key=lambda f: f["modified"], reverse=True)
+        for file in files:
+            del file["modified"]  # the Pi's clock may be wrong, so only use it to sort
+        return files
+
+    def file_path(self, name):
+        """Return the path of a saved recording, or None if name isn't one."""
+        # A bare .mp4 filename can't reach outside the recordings folder.
+        if not isinstance(name, str) or Path(name).name != name or not name.endswith(".mkv"):
+            return None
+        return self.directory / name
+
     def _check_disk_space(self):
         if shutil.disk_usage(self.directory).free < self.min_free_bytes:
             raise RecordingError(
@@ -335,12 +366,39 @@ def register_recording_events(sio, recorder):
         return {"ok": True}
 
     @sio.event
+    async def listRecordings(sid):
+        """Return the saved recordings, as [{name, size, recording}], newest first."""
+        try:
+            return {"ok": True, "files": await recorder.list_files()}
+        except OSError as e:
+            return {"ok": False, "error": f"Could not list recordings: {e}"}
+
+    @sio.event
     async def stopRecording(sid, camera=None, filename=None):
         try:
             await recorder.stop(camera, filename=filename)
         except RecordingError as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True}
+
+
+def recording_routes(recorder):
+    """HTTP routes that let browsers play and download saved recordings."""
+
+    async def serve_recording(request):
+        """
+        Send one recording. FileResponse handles Range requests, so the video
+        player can seek without downloading the whole file. ?download saves it
+        instead of playing it.
+        """
+        name = request.path_params["name"]
+        path = recorder.file_path(name)
+        if path is None or not await asyncio.to_thread(path.is_file):
+            return PlainTextResponse("Recording not found", status_code=404)
+        download = "download" in request.query_params
+        return FileResponse(path, media_type="video/mp4", filename=name if download else None)
+
+    return [Route("/recordings/{name}", serve_recording)]
 
 
 async def recordingsloop(sio, recorder):

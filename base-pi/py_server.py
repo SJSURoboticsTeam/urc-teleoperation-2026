@@ -16,7 +16,8 @@ from shutdown import register_shutdown_commands
 from video import send_fake_video_stats, videoloop
 from competition_timer import CompetitionTimer, register_timer_events
 from notes import register_notes_events
-from recording import CameraRecorder, diskspaceloop, recordingsloop, register_recording_events
+from recording import CameraRecorder, diskspaceloop, recording_routes, recordingsloop, register_recording_events
+from starlette.applications import Starlette
 
 print("\033[0m----------------")
 serial_ports = {
@@ -115,8 +116,10 @@ sio = socketio.AsyncServer(async_mode='asgi', cors_allowed_origins='*',allow_upg
 competition_timer = CompetitionTimer()
 recorder = CameraRecorder(offline=offline)
 
+# Socket.IO handles /socket.io/ and passes every other request to the HTTP routes.
+web_app = Starlette(routes=recording_routes(recorder))
 # shutdown() above isn't async, so it can't wait for ffmpeg to finish its files.
-app = socketio.ASGIApp(sio, on_shutdown=recorder.stop_all)
+app = socketio.ASGIApp(sio, other_asgi_app=web_app, on_shutdown=recorder.stop_all)
 
 # =================== Robot Client Setup ===================
 

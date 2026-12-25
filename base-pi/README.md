@@ -53,7 +53,10 @@ the name on the tile: Arm / Science is `module1` and End Effector is `module2`.
 Each camera uses about 1.1 GB per hour at the 2.5 Mbit/s set in `scripts/cams/cam.sh`.  
 Nothing is deleted automatically, so you may copy recordings off the Pi and clear them out yourself.
 
-Copy them to your computer, and convert one to MP4 if your player can't open MKV (VLC can):
+To watch or download them in the browser, open **Extras → Recordings**. The server serves them at
+`http://<base-pi>:4001/recordings/<file>.mp4` (add `?download` to save the file instead of playing it).
+
+Or copy them all to your computer:
 
 ```bash
 scp 'robo@192.168.1.2:Recordings/*.mkv' .
