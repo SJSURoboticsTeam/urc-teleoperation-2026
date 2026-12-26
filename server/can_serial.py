@@ -17,8 +17,8 @@ CAN_BITRATE_CMD = 'S8'
 
 class CanSerial(serial.Serial):
 
-    def __init__(self, port):
-        super().__init__(port, 115200, rtscts=False, dsrdtr=False)
+    def __init__(self, port, *, write_timeout=None):
+        super().__init__(port, 115200, rtscts=False, dsrdtr=False, write_timeout=write_timeout)
 
         # Reset device before initializing
         self.dtr = False

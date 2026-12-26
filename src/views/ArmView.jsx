@@ -13,8 +13,7 @@ import { useConnectionStatus } from "../contexts/ConnectionContext";
 
 import { useArmCommands } from "../contexts/ArmCommandContext";
 import { useConnectedGamepads } from "../contexts/GamepadContext";
-import { useAutonomyMode } from "../contexts/AutonomyModeContext";
-import { useSoftStop } from "../contexts/SoftStopContext";
+import { useArmControl } from "../contexts/ArmControlContext";
 import { usePeripherals } from "../contexts/PeripheralContext";
 
 import {
@@ -45,12 +44,30 @@ export default function ArmView() {
   // Use centralized connection state to control arm commands.
   const { robotConnected: serverConnected } = useConnectionStatus();
 
-  const { autonomyEnabled } = useAutonomyMode();
-  const { softStopActive } = useSoftStop();
+  const {
+    connected,
+    synced,
+    syncError,
+    hasControl,
+    controlledByOther,
+    controlsLocked,
+    canRequestControl,
+    paused,
+    offlineMode,
+    pending,
+    requestControl,
+    releaseControl,
+  } = useArmControl();
+
+  let controlStatus = "Arm control available";
+  if (!connected) controlStatus = "Rover disconnected";
+  else if (!synced) controlStatus = syncError || "Syncing arm control…";
+  else if (hasControl) controlStatus = "You have arm control";
+  else if (controlledByOther) controlStatus = "Another station has arm control";
+  else if (!canRequestControl) controlStatus = "Arm control unavailable during autonomy";
 
   const armConnectedOne = connectedGamepads.arm;
   const gamepadMode = armConnectedOne != null;
-  const controlsLocked = autonomyEnabled || softStopActive;
 
   const [txon, settxon] = useState(false);
   const [txPulse, setTxPulse] = useState(false);
@@ -127,7 +144,6 @@ export default function ArmView() {
     }
   }, [armCommands, initializedDefaults, setArmCommands]);
 
-  // If autonomy starts, immediately stop auto-transmission.
   useEffect(() => {
     if (controlsLocked && txon) {
       settxon(false);
@@ -186,23 +202,32 @@ export default function ArmView() {
 
   // AUTO TX:
   // Emit only joints whose values changed meaningfully since the last interval.
-  // Disabled whenever autonomy is active.
   useEffect(() => {
     if (controlsLocked || !serverConnected || !txon) return;
 
     const intervalId = setInterval(() => {
+      if (!robotsocket.connected) return;
+
       const current = armCommandsRef.current;
       const previous = prevArmCommandsRef.current;
       let sentAny = false;
+      let wristSent = false;
 
       ARM_JOINT_KEYS.forEach((joint) => {
         const epsilon = ARM_CHANGE_EPSILON[joint] ?? 0.1;
 
         if (valuesDiffer(current[joint], previous[joint], epsilon)) {
-          robotsocket.emit("armJointCommand", {
-            joint,
-            value: current[joint],
-          });
+          if (joint === "pitch" || joint === "roll") {
+            if (wristSent) return;
+            robotsocket.emit("armJointCommand", {
+              joint,
+              pitch: current.pitch,
+              roll: current.roll,
+            });
+            wristSent = true;
+          } else {
+            robotsocket.emit("armJointCommand", { joint, value: current[joint] });
+          }
 
           emitCounterRef.current.joint += 1;
           pulseJoint(joint);
@@ -266,7 +291,7 @@ export default function ArmView() {
 
   // Manual TX sends the full arm state in one payload.
   const handleManualUpdate = () => {
-    if (controlsLocked || !serverConnected) return;
+    if (controlsLocked || !serverConnected || !robotsocket.connected) return;
 
     robotsocket.emit("armCommands", safeArmCommands);
 
@@ -337,6 +362,32 @@ export default function ArmView() {
           Arm · {controlModeLabel} · {sendModeLabel}
         </Typography>
 
+        {!offlineMode && (
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 2,
+              mb: 2,
+            }}
+          >
+            <Typography role="status" variant="body2">
+              {controlStatus}
+            </Typography>
+            <Button
+              variant="contained"
+              color={hasControl ? "secondary" : "primary"}
+              loading={pending === (hasControl ? "release" : "request")}
+              disabled={Boolean(pending) || (hasControl ? !connected : !canRequestControl)}
+              onClick={hasControl ? releaseControl : requestControl}
+            >
+              {hasControl ? "Release arm control" : "Take arm control"}
+            </Button>
+          </Box>
+        )}
+
         {(servercanState.arm.state == "idle"&& !controlsLocked) && (
           <Typography
             sx={{
@@ -349,7 +400,7 @@ export default function ArmView() {
           </Typography>
         )}
 
-        {controlsLocked && (
+        {paused && (
           <Typography
             sx={{
               textAlign: "center",
