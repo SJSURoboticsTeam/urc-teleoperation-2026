@@ -13,6 +13,7 @@ from pathlib import Path
 from metrics import asyncsshloop, register_metric_events, cpuloop, send_fake_antenna_stats
 from gps import ZEDF9P, read_gps_data, send_fake_gps_data
 from shutdown import register_shutdown_commands
+from rtk import register_rtk_events, rtk_status_loop, robot_link
 from video import send_fake_video_stats, videoloop
 from competition_timer import CompetitionTimer, register_timer_events
 from notes import register_notes_events
@@ -133,15 +134,25 @@ async def robot_server_loop():
                     "longitude": data["longitude"],
                 }
 
+        @robot.on("connect")
+        async def robot_connected():
+            print(f"Connected to robot server at {ROBOT_SERVER_URL}")
+
+        @robot.on("disconnect")
+        async def robot_disconnected():
+            print("Disconnected from robot server")
+
         try:
             await robot.connect(ROBOT_SERVER_URL, wait_timeout=5)
-            print(f"Connected to robot server at {ROBOT_SERVER_URL}")
+            robot_link["client"] = robot
             await robot.wait()
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             print(f"Robot server connection failed: {exc}")
         finally:
+            if robot_link["client"] is robot:
+                robot_link["client"] = None
             gps_state["robot"] = None
             if robot.connected:
                 await robot.disconnect()
@@ -233,11 +244,13 @@ robot_gps_task_started = False
 async_ssh_started = False
 cpu_started = False
 video_task_started = False
+rtk_task_started = False
 
 
 register_metric_events(sio)
 register_notes_events(sio)
 register_shutdown_commands(sio)
+register_rtk_events(sio, serial_ports, offline)
 register_timer_events(sio, competition_timer)
 
 
@@ -256,6 +269,7 @@ async def connect(sid,environ):
     global robot_gps_task_started
     global numClients
     global video_task_started
+    global rtk_task_started
     # Ensure we log connection and keep metrics' client count in sync
     print(f"Client connected (py_server): {sid}")
 
@@ -289,6 +303,9 @@ async def connect(sid,environ):
             sio.start_background_task(send_fake_gps_data, sio, gps_state)
         else:
             sio.start_background_task(read_gps_data, serial_ports, sio, gps_state)
+    if not rtk_task_started:
+        rtk_task_started = True
+        sio.start_background_task(rtk_status_loop)
     if not cpu_started:
         cpu_started = True
         sio.start_background_task(cpuloop,sio)

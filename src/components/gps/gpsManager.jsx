@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { usePeripherals } from "../../contexts/PeripheralContext";
 import { useSerial } from "../../contexts/SerialContext";
 import PeripheralDropdown from "../socket.io/PeripheralDropdown";
+import RtkPanel from "./RtkPanel";
 import { useConnectionStatus } from "../../contexts/ConnectionContext";
 
 export default function GPSManager({ openPane, setOpenPane, openUp = false }) {
@@ -125,6 +126,7 @@ export default function GPSManager({ openPane, setOpenPane, openUp = false }) {
           ) : (
             <Typography sx={{ color: "black" }}>Base is offline.</Typography>
           )}
+          {isBaseConnected && <RtkPanel />}
         </div>
       )}
     </div>
