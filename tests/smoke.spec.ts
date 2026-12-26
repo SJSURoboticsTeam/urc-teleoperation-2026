@@ -9,6 +9,7 @@ const routes = [
   "/graphs",
   "/extras",
   "/extras/files",
+  "/extras/recordings",
   "/extras/speedtest",
   "/extras/serial",
 ];

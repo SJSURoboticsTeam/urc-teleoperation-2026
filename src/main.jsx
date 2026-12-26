@@ -19,7 +19,7 @@ import AutonomyView from "./views/AutonomyView";
 import ExtrasView from "./views/ExtrasView";
 import SerialConsole from "./components/serial/SerialConsole";
 // extras panes
-import { Graphs, Files, SpeedTestView } from "./views/ExtrasView";
+import { Graphs, Files, Recordings, SpeedTestView } from "./views/ExtrasView";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 
 const approuter = createBrowserRouter([
@@ -72,6 +72,10 @@ const approuter = createBrowserRouter([
           {
             path: "files",
             element: <Files />,
+          },
+          {
+            path: "recordings",
+            element: <Recordings />,
           },
           {
             path: "speedtest",

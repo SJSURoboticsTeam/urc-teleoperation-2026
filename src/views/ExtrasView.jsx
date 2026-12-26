@@ -3,6 +3,7 @@ import "react-resizable/css/styles.css";
 import MetricsGraph from "../components/metrics/metricsGraph";
 import { Outlet, Link } from "react-router-dom";
 import Button from "@mui/material/Button";
+import RecordingsList from "../components/cameras/RecordingsList";
 
 const SPEED_TEST_URL = "http://192.168.5.49:3000";
 const FILES_URL = "http://192.168.5.49:80";
@@ -31,6 +32,15 @@ export default function ExtrasView() {
           variant="contained"
         >
           Files
+        </Button>
+
+        <Button
+          style={{ marginRight: 5, marginLeft: 5 }}
+          component={Link}
+          to="recordings"
+          variant="contained"
+        >
+          Recordings
         </Button>
 
         <Button
@@ -82,6 +92,10 @@ export function Files() {
       allow="fullscreen; autoplay"
     />
   );
+}
+
+export function Recordings() {
+  return <RecordingsList />;
 }
 
 export function Graphs() {

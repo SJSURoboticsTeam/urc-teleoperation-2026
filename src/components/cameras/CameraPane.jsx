@@ -14,6 +14,7 @@ import {
   Tooltip,
 } from "@mui/material";
 import { CAMERA_OPTIONS, DEFAULT_CAMERA } from "./cameraList";
+import RecordButton from "./RecordButton";
 
 export default function CameraPane({ cameraValue, onCameraChange }) {
   const isWebDemo = import.meta.env.MODE === "demo";
@@ -175,40 +176,56 @@ export default function CameraPane({ cameraValue, onCameraChange }) {
           backgroundColor: error ? "black" : "transparent",
         }}
       >
-        {currentVideoStat && (
-        <Tooltip
-          title={
-            currentVideoStat.droppedPerSec != null
-              ? `Dropped frames: ${currentVideoStat.droppedPerSec}/sec`
-              : "Stats unavailable"
-          }
+        <Box
+          sx={{
+            position: "absolute",
+            top: 6,
+            right: 6,
+            zIndex: 2,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "flex-end",
+            gap: 0.75,
+          }}
         >
-          <Chip
-            size="small"
-            aria-live="polite"
-            label={currentVideoStat.status}
-            color={
-              currentVideoStat.status === "GOOD" ? "success" :
-              currentVideoStat.status === "DEGRADED" ? "warning" :
-              currentVideoStat.status === "BAD" ? "error" : "default"
-            }
-            sx={{
-              position: "absolute",
-              top: 6,
-              right: 6,
-              zIndex: 2,
-              height: 18,
-              fontSize: "0.65rem",
-              "& .MuiChip-label": { px: 0.75 },
-              ...(!["GOOD", "DEGRADED", "BAD"].includes(currentVideoStat.status) && {
-                bgcolor: "#e0e0e0",
-                color: "#000",
-                fontWeight: 600,
-    }),
-            }}
-          />
-        </Tooltip>
-      )}
+          {currentVideoStat && (
+            <Tooltip
+              title={
+                currentVideoStat.droppedPerSec != null
+                  ? `Dropped frames: ${currentVideoStat.droppedPerSec}/sec`
+                  : "Stats unavailable"
+              }
+            >
+              <Chip
+                size="small"
+                aria-live="polite"
+                label={currentVideoStat.status}
+                color={
+                  currentVideoStat.status === "GOOD" ? "success" :
+                  currentVideoStat.status === "DEGRADED" ? "warning" :
+                  currentVideoStat.status === "BAD" ? "error" : "default"
+                }
+                sx={{
+                  height: 18,
+                  fontSize: "0.65rem",
+                  "& .MuiChip-label": { px: 0.75 },
+                  ...(!["GOOD", "DEGRADED", "BAD"].includes(currentVideoStat.status) && {
+                    bgcolor: "#e0e0e0",
+                    color: "#000",
+                    fontWeight: 600,
+                  }),
+                }}
+              />
+            </Tooltip>
+          )}
+          {videoKey && !isWebDemo && (
+            <RecordButton
+              key={videoKey}
+              camera={videoKey}
+              cameraName={selectedCamera.name}
+            />
+          )}
+        </Box>
         {selectedCamera && (
           (selectedCamera.mediatype === "image" ? (
             <img

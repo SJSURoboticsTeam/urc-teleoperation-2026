@@ -16,6 +16,8 @@ from shutdown import register_shutdown_commands
 from video import send_fake_video_stats, videoloop
 from competition_timer import CompetitionTimer, register_timer_events
 from notes import register_notes_events
+from recording import CameraRecorder, diskspaceloop, recording_routes, recordingsloop, register_recording_events
+from starlette.applications import Starlette
 
 print("\033[0m----------------")
 serial_ports = {
@@ -110,9 +112,14 @@ sio = socketio.AsyncServer(async_mode='asgi', cors_allowed_origins='*',allow_upg
 #     'username': 'admin',
 #     'password': 'admin',
 # })
-app = socketio.ASGIApp(sio)
 
 competition_timer = CompetitionTimer()
+recorder = CameraRecorder(offline=offline)
+
+# Socket.IO handles /socket.io/ and passes every other request to the HTTP routes.
+web_app = Starlette(routes=recording_routes(recorder))
+# shutdown() above isn't async, so it can't wait for ffmpeg to finish its files.
+app = socketio.ASGIApp(sio, other_asgi_app=web_app, on_shutdown=recorder.stop_all)
 
 # =================== Robot Client Setup ===================
 
@@ -233,12 +240,14 @@ robot_gps_task_started = False
 async_ssh_started = False
 cpu_started = False
 video_task_started = False
+recordings_task_started = False
 
 
 register_metric_events(sio)
 register_notes_events(sio)
 register_shutdown_commands(sio)
 register_timer_events(sio, competition_timer)
+register_recording_events(sio, recorder)
 
 
 @sio.on("getVersion")
@@ -256,6 +265,7 @@ async def connect(sid,environ):
     global robot_gps_task_started
     global numClients
     global video_task_started
+    global recordings_task_started
     # Ensure we log connection and keep metrics' client count in sync
     print(f"Client connected (py_server): {sid}")
 
@@ -265,10 +275,15 @@ async def connect(sid,environ):
         to=sid,
     )
 
+    await sio.emit("recordingsUpdated", recorder.get_state(), to=sid)
+
     try:
         metrics.numClients += 1
     except Exception:
         pass
+    # Cancel after counting this client, so that another client leaving during
+    # the awaits above can't schedule a stop that nothing cancels.
+    recorder.cancel_scheduled_stop()
 
     # Start background loop once
     if not robot_gps_task_started:
@@ -298,12 +313,18 @@ async def connect(sid,environ):
             sio.start_background_task(send_fake_video_stats, sio)
         else:
             sio.start_background_task(videoloop, sio)
+    if not recordings_task_started:
+        recordings_task_started = True
+        sio.start_background_task(recordingsloop, sio, recorder)
+        sio.start_background_task(diskspaceloop, recorder)
 
 
 @sio.event
 async def disconnect(sid):
     print(f'Client disconnected: {sid}')
     metrics.numClients -= 1
+    if metrics.numClients <= 0:
+        recorder.schedule_stop_all()
 
 
 config = uvicorn.Config(
