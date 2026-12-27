@@ -50,7 +50,10 @@ export default function ArmView() {
 
   const armConnectedOne = connectedGamepads.arm;
   const gamepadMode = armConnectedOne != null;
-  const controlsLocked = autonomyEnabled || softStopActive;
+
+  const [homingActive, setHomingActive] = useState(false);
+  const [homingStatus, setHomingStatus] = useState({});
+  const controlsLocked = autonomyEnabled || softStopActive || homingActive;
 
   const [txon, settxon] = useState(false);
   const [txPulse, setTxPulse] = useState(false);
@@ -249,6 +252,39 @@ export default function ArmView() {
     };
   }, []);
 
+  useEffect(() => {
+    const handleHomingState = (state = {}) => {
+      setHomingActive(Boolean(state.active));
+    };
+
+    const handleJointHomingState = (state = {}) => {
+      if (state.statuses) {
+        setHomingStatus(state.statuses); 
+      } else if (state.joint) {
+        setHomingStatus((prev) => ({
+          ...prev,
+          [state.joint]: state.status, 
+        }));
+      }
+    };
+
+    const syncHomingState = () => {
+      robotsocket.emit("getArmHomingState", handleHomingState);
+      robotsocket.emit("getJointHomingState", handleJointHomingState);
+    };
+
+    robotsocket.on("armHomingState", handleHomingState);
+    robotsocket.on("jointHomingState", handleJointHomingState);
+    robotsocket.on("connect", syncHomingState);
+    syncHomingState();
+
+    return () => {
+      robotsocket.off("armHomingState", handleHomingState);
+      robotsocket.off("jointHomingState", handleJointHomingState);
+      robotsocket.off("connect", syncHomingState);
+    };
+  }, []);
+
   // Clear pulse timers on unmount.
   useEffect(() => {
     const pulseTimeouts = pulseTimeoutsRef.current;
@@ -274,6 +310,34 @@ export default function ArmView() {
     pulseTx();
   };
 
+  const handleHoming = () => {
+    if (
+      controlsLocked ||
+      !serverConnected ||
+      servercanState.arm.state === "idle" 
+    ) {
+      return;
+    }
+
+    const wasAutoTx = txon;
+    if (wasAutoTx) settxon(false);
+
+    robotsocket.emit("armHoming", (result) => {
+      if (result !== "OK") {
+        if (wasAutoTx) settxon(true);
+        return;
+      }
+
+      if (wasAutoTx) {
+        const defaults = { ...ARM_DEFAULTS };
+        armCommandsRef.current = defaults;
+        prevArmCommandsRef.current = defaults;
+        prevDisplayCommandsRef.current = defaults;
+        setArmCommands(defaults);
+      }
+    });
+  };
+
   // When sliders are used, update armCommands state.
   const handleSliderChange = (key, value) => {
     if (controlsLocked) return;
@@ -282,6 +346,10 @@ export default function ArmView() {
       ...prev,
       [key]: Number(value),
     }));
+  };
+
+  const handleHomingCancel = () => {
+    robotsocket.emit("resetArmHoming");
   };
 
   // Highlight joints whose displayed values changed recently.
@@ -351,14 +419,15 @@ export default function ArmView() {
 
         {controlsLocked && (
           <Typography
-            sx={{
-              textAlign: "center",
-              mb: 2,
-              fontWeight: 700,
-            }}
+            sx={{ 
+              textAlign: "center", 
+              mb: 2, 
+              fontWeight: 700 }}
             color="error"
           >
-            Arm controls are disabled while autonomy or Soft Stop is active.
+            {homingActive
+              ? "Arm is currently homing. Controls are locked until homing finishes."
+              : "Arm controls are disabled while autonomy or Soft Stop is active."}
           </Typography>
         )}
 
@@ -380,11 +449,15 @@ export default function ArmView() {
               sx={{
                 border: recentlyChanged[key] ? "2px solid" : "1px solid #ccc",
                 borderColor: recentlyChanged[key] ? "primary.main" : "#ccc",
-                backgroundColor: recentlyChanged[key]
-                  ? gamepadMode
-                    ? "rgba(25, 118, 210, 0.05)"
-                    : "rgba(25, 118, 210, 0.08)"
-                  : "background.paper",
+                backgroundColor: homingStatus[key] === "homing"
+                  ? "rgba(210, 53, 25, 0.08)"
+                  : homingStatus[key] === "complete"
+                    ? "rgba(24, 197, 110, 0.08)"
+                    : recentlyChanged[key]
+                      ? gamepadMode
+                        ? "rgba(25, 118, 210, 0.05)"
+                        : "rgba(25, 118, 210, 0.08)"
+                      : "background.paper",
                 borderRadius: 2,
                 p: 2,
                 display: "flex",
@@ -484,6 +557,30 @@ export default function ArmView() {
             </Button>
           )}
 
+          <Button
+            variant="contained"
+            loading={homingActive}
+            loadingPosition="start"
+            onClick={handleHoming}
+            disabled={
+              controlsLocked ||
+              !serverConnected ||
+              servercanState.arm.state === "idle"
+            }
+          >
+            {homingActive ? "HOMING..." : "HOMING"}
+          </Button>
+
+          {homingActive && 
+            <Button
+              variant="contained"
+              onClick={handleHomingCancel}
+            >
+              CANCEL/RESET HOMING
+            </Button>
+          }
+        </Box>
+
           <Box
             sx={{
               display: "flex",
@@ -506,7 +603,6 @@ export default function ArmView() {
             </Typography>
           </Box>
         </Box>
-      </Box>
       <Box
         sx={{
           display: "flex",
@@ -588,25 +684,25 @@ export default function ArmView() {
             <Typography variant="body2" sx={{ mb: 0.5 }}>
               WRIST ROLL
             </Typography>
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 300 200"
-            role="img"
-            aria-label={`Front view of clamp at ${round2(visualCommands.roll)} degrees wrist roll`}
-            style={{ width: "100%", maxWidth: 150, height: "auto" }}
-          >
-          <circle cx="125" cy="100" r="58" fill="#80cdd6" stroke="#4aa3ae" strokeWidth="2" />
-          <g transform={`rotate(${rollRotation} 125 100)`} strokeLinecap="round">
-            <line x1="125" y1="50" x2="125" y2="80" stroke="#4aa3ae" strokeWidth="30" />
-            <line x1="125" y1="50" x2="125" y2="80" stroke="#80cdd6" strokeWidth="26" />
-            <line x1="125" y1="120" x2="125" y2="150" stroke="#4aa3ae" strokeWidth="30" />
-            <line x1="125" y1="120" x2="125" y2="150" stroke="#80cdd6" strokeWidth="26" />
-            <line x1="125" y1="100" x2="225" y2="100" stroke="#4aa3ae" strokeWidth="2" />
-          </g>
-          </svg>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 300 200"
+              role="img"
+              aria-label={`Front view of clamp at ${round2(visualCommands.roll)} degrees wrist roll`}
+              style={{ width: "100%", maxWidth: 150, height: "auto" }}
+            >
+            <circle cx="125" cy="100" r="58" fill="#80cdd6" stroke="#4aa3ae" strokeWidth="2" />
+            <g transform={`rotate(${rollRotation} 125 100)`} strokeLinecap="round">
+              <line x1="125" y1="50" x2="125" y2="80" stroke="#4aa3ae" strokeWidth="30" />
+              <line x1="125" y1="50" x2="125" y2="80" stroke="#80cdd6" strokeWidth="26" />
+              <line x1="125" y1="120" x2="125" y2="150" stroke="#4aa3ae" strokeWidth="30" />
+              <line x1="125" y1="120" x2="125" y2="150" stroke="#80cdd6" strokeWidth="26" />
+              <line x1="125" y1="100" x2="225" y2="100" stroke="#4aa3ae" strokeWidth="2" />
+            </g>
+            </svg>
+          </Box>
         </Box>
       </Box>
-    </Box>
     </Box>
   );
 }
