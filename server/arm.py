@@ -109,8 +109,15 @@ RECEIVE_ID_TO_JOINT = {
 # Ex: {"track"}, {"shoulder"}, {"elbow"}, {"pitch"}, {"roll"}, {"clamp"}
 # Set to None to send all joints normally
 ARM_TEST_JOINTS = {"track", "shoulder", "elbow", "pitch", "roll", "clamp"}
+WRIST_AXES = ("pitch", "roll")
+
+def should_send_wrist():
+    """Either wrist axis enables both motors for commands and position reads."""
+    return ARM_TEST_JOINTS is None or any(axis in ARM_TEST_JOINTS for axis in WRIST_AXES)
 
 def should_send_joint(joint_name):
+    if joint_name in WRIST_AXES:
+        return should_send_wrist()
     return ARM_TEST_JOINTS is None or joint_name in ARM_TEST_JOINTS
 
 def invalidate_arm_connection(serial_ports, reason, failed_port):
@@ -507,7 +514,7 @@ def register_arm_events(sio, serial_ports):
                 print(f"[{sid}] armCommands ignored: arm not connected")
                 return "ERROR"
 
-            send_wrist = should_send_joint("pitch") or should_send_joint("roll")
+            send_wrist = should_send_wrist()
             if not isinstance(data, dict) or (send_wrist and not valid_wrist_target(data)):
                 return "ERROR"
 
@@ -563,7 +570,7 @@ def register_arm_events(sio, serial_ports):
                 print(f"[{sid}] armJointCommand skipped by test filter: {joint_name}")
                 return "OK"
 
-            if joint_name in ("pitch", "roll"):
+            if joint_name in WRIST_AXES:
                 if not valid_wrist_target(data):
                     return "ERROR"
                 ok = await send_wrist_joints(serial_ports, data["pitch"], data["roll"])
