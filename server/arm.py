@@ -490,11 +490,17 @@ def parse_arm_data(data, serial_ports):
     return None
 
 def valid_wrist_target(data):
-    for axis in ("pitch", "roll"):
-        value = data.get(axis)
-        if type(value) not in (int, float) or not math.isfinite(value):
-            return False
-    return True
+    """Check that both motor targets stay finite through position encoding."""
+    pitch, roll = data.get("pitch"), data.get("roll")
+    if type(pitch) not in (int, float) or type(roll) not in (int, float):
+        return False
+    try:
+        return all(
+            math.isfinite(value / JOINT_FULL_RANGE[axis] * POSITION_SCALE)
+            for axis, value in (("pitch", pitch + roll), ("roll", -pitch + roll))
+        )
+    except OverflowError:
+        return False
 
 
 def register_arm_events(sio, serial_ports):
