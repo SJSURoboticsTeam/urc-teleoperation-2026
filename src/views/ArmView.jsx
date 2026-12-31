@@ -80,7 +80,8 @@ export default function ArmView() {
 
   const [txMode, setTxMode] = useState("manual");
   const txon = txMode !== "manual";
-  const waitingForWrist = txMode === "waiting";
+  const wristTimedOut = txMode === "timeout";
+  const waitingForWrist = txMode === "waiting" || wristTimedOut;
   const [txPulse, setTxPulse] = useState(false);
   const [recentlyChanged, setRecentlyChanged] = useState({});
   const [armFeedback, setArmFeedback] = useState({
@@ -171,7 +172,10 @@ export default function ArmView() {
       const request = ++latestRequest;
       robotsocket.timeout(3000).emit("armReadWrist", (error, position) => {
         if (error || request !== latestRequest || robotsocket.id !== sid) return;
-        if (!validWristPosition(position)) return;
+        if (!validWristPosition(position)) {
+          setTxMode(position === "TIMEOUT" ? "timeout" : "waiting");
+          return;
+        }
 
         const { pitch, roll } = position;
         prevArmCommandsRef.current = { ...prevArmCommandsRef.current, pitch, roll };
@@ -569,8 +573,10 @@ export default function ArmView() {
           />
 
           {waitingForWrist && (
-            <Typography role="status" variant="body2">
-              Waiting for wrist feedback
+            <Typography role="status" variant="body2" color={wristTimedOut ? "warning.main" : "inherit"}>
+              {wristTimedOut
+                ? "Wrist feedback timed out. If it stays unavailable, reconnect the arm CAN adapter in Server → Peripheral Manager."
+                : "Waiting for wrist feedback"}
             </Typography>
           )}
 

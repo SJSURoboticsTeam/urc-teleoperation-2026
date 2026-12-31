@@ -418,11 +418,19 @@ class WristFeedback:
         self.port = port
         self.motors = {}
         self.pending = None
+        self.deadline = None
+
+    def read_error(self):
+        """An expired read still owns any late motor replies until the pair completes."""
+        if self.deadline is not None and time.monotonic() >= self.deadline:
+            return "TIMEOUT"
+        return "ERROR"
 
     def finish(self, result):
         if self.pending is not None and not self.pending.done():
             self.pending.set_result(result)
         self.pending = None
+        self.deadline = None
 
     def receive(self, position):
         self.motors[position["joint"]] = position
@@ -467,7 +475,11 @@ async def start_wrist_read(serial_ports, *, controller_sid=None, stop_generation
                 return None
             if not await request_arm_joint_position(serial_ports, axis):
                 return None
-        return result if arm["port"] is wrist.port else None
+        if arm["port"] is not wrist.port:
+            return None
+        if wrist.pending is result:
+            wrist.deadline = time.monotonic() + WRIST_READ_TIMEOUT_SEC
+        return result
 
 
 def parse_arm_data(data, serial_ports):
@@ -639,12 +651,12 @@ def register_arm_events(sio, serial_ports):
             serial_ports, controller_sid=sid, stop_generation=stop_generation
         )
         if result is None:
-            return "ERROR"
+            return wrist_feedback_for(serial_ports["arm"]).read_error()
 
         try:
             pair = await asyncio.wait_for(result, timeout=WRIST_READ_TIMEOUT_SEC)
         except asyncio.TimeoutError:
-            return "ERROR"
+            return "TIMEOUT"
 
         if port is not serial_ports["arm"]["port"] or pair is None:
             return "ERROR"
@@ -669,7 +681,9 @@ def register_arm_events(sio, serial_ports):
 
         if joint_name in WRIST_AXES:
             result = await start_wrist_read(serial_ports)
-            return "OK" if result is not None else "ERROR"
+            if result is None:
+                return wrist_feedback_for(serial_ports["arm"]).read_error()
+            return "OK"
 
         ok = await request_arm_joint_position(serial_ports, joint_name)
         return "OK" if ok else "ERROR"
