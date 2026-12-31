@@ -644,7 +644,6 @@ def register_arm_events(sio, serial_ports):
         try:
             pair = await asyncio.wait_for(result, timeout=WRIST_READ_TIMEOUT_SEC)
         except asyncio.TimeoutError:
-            # Keep the read reserved until late replies drain or the port changes.
             return "ERROR"
 
         if port is not serial_ports["arm"]["port"] or pair is None:
