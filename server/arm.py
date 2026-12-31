@@ -109,6 +109,7 @@ RECEIVE_ID_TO_JOINT = {
 # Set to None to send all joints normally
 ARM_TEST_JOINTS = {"track", "shoulder", "elbow", "pitch", "roll", "clamp"}
 WRIST_AXES = ("pitch", "roll")
+WRIST_READ_TIMEOUT_SEC = 2
 
 def should_send_wrist():
     """Either wrist axis enables both motors for commands and position reads."""
@@ -446,12 +447,16 @@ def wrist_feedback_for(arm):
     return wrist
 
 
-async def start_wrist_read(serial_ports):
+async def start_wrist_read(serial_ports, *, controller_sid=None, stop_generation=None):
     """Reserve the pair before writing and release the command lock before waiting."""
     arm = serial_ports["arm"]
     wrist = wrist_feedback_for(arm)
     async with arm_control.command_lock:
         if wrist.port is None or wrist.port is not arm["port"] or wrist.pending is not None:
+            return None
+        if controller_sid is not None and not arm_control.can_send_arm_commands(
+            controller_sid, stop_generation
+        ):
             return None
 
         wrist.motors.clear()
@@ -621,6 +626,32 @@ def register_arm_events(sio, serial_ports):
                 ok = await send_arm_joint(serial_ports, joint_name, value)
 
             return "OK" if ok else "ERROR"
+
+    @sio.event
+    async def armReadWrist(sid):
+        """Return a paired Auto TX baseline only to the requesting controller."""
+        stop_generation = soft_stop.stop_generation
+        if not arm_control.can_send_arm_commands(sid, stop_generation):
+            return "ERROR"
+
+        port = serial_ports["arm"]["port"]
+        result = await start_wrist_read(
+            serial_ports, controller_sid=sid, stop_generation=stop_generation
+        )
+        if result is None:
+            return "ERROR"
+
+        try:
+            pair = await asyncio.wait_for(result, timeout=WRIST_READ_TIMEOUT_SEC)
+        except asyncio.TimeoutError:
+            # Keep the read reserved until late replies drain or the port changes.
+            return "ERROR"
+
+        if port is not serial_ports["arm"]["port"] or pair is None:
+            return "ERROR"
+        if not arm_control.can_send_arm_commands(sid, stop_generation):
+            return "ERROR"
+        return pair
 
     @sio.event
     async def armReadPosition(sid, data):

@@ -33,6 +33,14 @@ function valuesDiffer(a, b, epsilon = 0.01) {
   return Math.abs((a ?? 0) - (b ?? 0)) > epsilon;
 }
 
+function validWristPosition(position) {
+  return ["pitch", "roll"].every((joint) => {
+    const value = position?.[joint];
+    const { min, max } = ARM_JOINT_META[joint];
+    return Number.isFinite(value) && value >= min && value <= max;
+  });
+}
+
 // View for arm controls.
 // Handles manual sliders, gamepad-driven display, feedback, TX status,
 // and autonomy lockout.
@@ -156,40 +164,29 @@ export default function ArmView() {
   useEffect(() => {
     if (controlsLocked || !serverConnected || !waitingForWrist) return;
 
-    let wrist = {};
-    function receiveWrist(data) {
-      const { joint, approx } = data ?? {};
-      if (joint !== "pitch" && joint !== "roll") return;
-      const { min, max } = ARM_JOINT_META[joint];
-      if (!Number.isFinite(approx) || approx < min || approx > max) {
-        wrist = {};
-        return;
-      }
+    const sid = robotsocket.id;
+    let latestRequest = 0;
+    function requestWrist() {
+      if (!robotsocket.connected || robotsocket.id !== sid) return;
+      const request = ++latestRequest;
+      robotsocket.timeout(3000).emit("armReadWrist", (error, position) => {
+        if (error || request !== latestRequest || robotsocket.id !== sid) return;
+        if (!validWristPosition(position)) return;
 
-      wrist[joint] = approx;
-      if (wrist.pitch == null || wrist.roll == null) return;
-
-      prevArmCommandsRef.current = { ...prevArmCommandsRef.current, ...wrist };
-      // Commit the new baseline before the next gamepad animation frame.
-      flushSync(() => {
-        setArmCommands((prev) => ({ ...prev, ...wrist }));
-        setTxMode("auto");
+        const { pitch, roll } = position;
+        prevArmCommandsRef.current = { ...prevArmCommandsRef.current, pitch, roll };
+        flushSync(() => {
+          setArmCommands((prev) => ({ ...prev, pitch, roll }));
+          setTxMode("auto");
+        });
       });
     }
 
-    function requestWrist() {
-      if (robotsocket.connected) {
-        wrist = {};
-        robotsocket.emit("armReadPosition", { joint: "pitch" });
-      }
-    }
-
-    robotsocket.on("armFeedback", receiveWrist);
     requestWrist();
     const retry = setInterval(requestWrist, 3000);
     return () => {
+      latestRequest += 1;
       clearInterval(retry);
-      robotsocket.off("armFeedback", receiveWrist);
     };
   }, [controlsLocked, serverConnected, waitingForWrist, setArmCommands]);
 
