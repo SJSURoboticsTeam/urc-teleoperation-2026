@@ -16,7 +16,6 @@ import arm_control
 import soft_stop
 
 _session_log = deque(maxlen=5000)
-_last_wrist_motor = {"pitch": None, "roll": None}  
 
 def log_frame(direction, raw):
     """direction: 'TX' or 'RX'"""
@@ -403,29 +402,30 @@ def parse_arm_position_response(frame_info):
         f"approx={motor_approx}, frame={frame_info['frame']}",
     )
 
-    if joint_name in ("pitch", "roll"):
-        _last_wrist_motor[joint_name] = motor_approx
-
-        ef1 = _last_wrist_motor["pitch"]  # WRIST_EF1 raw value
-        ef2 = _last_wrist_motor["roll"]   # WRIST_EF2 raw value
-
-        if ef1 is None or ef2 is None:
-            # Haven't heard from both motors yet — nothing valid to report
-            return None
-
-        position_approx = round(
-            (ef1 - ef2) / 2 if joint_name == "pitch" else (ef1 + ef2) / 2,
-            2,
-        )
-    else:
-        position_approx = motor_approx
-
     return {
         "type": "position",
         "joint": joint_name,
-        "approx": position_approx,
+        "approx": motor_approx,
         "frame": frame_info["frame"],
     }
+
+
+def joint_feedback(position, wrist_motors):
+    """Derive both wrist axes from the same two readings, consuming each pair once."""
+    joint = position["joint"]
+    if joint not in WRIST_AXES:
+        return [position]
+
+    wrist_motors[joint] = position
+    if len(wrist_motors) < 2:
+        return []
+
+    ef1 = wrist_motors.pop("pitch")
+    ef2 = wrist_motors.pop("roll")
+    return [
+        {**ef1, "approx": round((ef1["approx"] - ef2["approx"]) / 2, 2)},
+        {**ef2, "approx": round((ef1["approx"] + ef2["approx"]) / 2, 2)},
+    ]
 
 
 def parse_arm_data(data, serial_ports):
@@ -590,6 +590,7 @@ def register_arm_events(sio, serial_ports):
         """
         Optional explicit read-position request from frontend or test tools
         Expects: { "joint": "elbow" }
+        Either wrist axis requests a fresh pair of motor readings.
         """
         if serial_ports["arm"]["port"] is None:
             print(f"[{sid}] armReadPosition ignored: arm not connected")
@@ -598,6 +599,18 @@ def register_arm_events(sio, serial_ports):
         joint_name = data.get("joint")
         if not joint_name:
             return "ERROR"
+
+        if joint_name in WRIST_AXES:
+            async with arm_control.command_lock:
+                arm = serial_ports["arm"]
+                port = arm["port"]
+                arm["wrist_motors"] = {}
+                for axis in WRIST_AXES:
+                    if arm["port"] is not port:
+                        return "ERROR"
+                    if not await request_arm_joint_position(serial_ports, axis):
+                        return "ERROR"
+                return "OK"
 
         ok = await request_arm_joint_position(serial_ports, joint_name)
         return "OK" if ok else "ERROR"
@@ -639,9 +652,13 @@ async def read_arm_can_loop(serial_ports, sio):
     Background task that continuously reads CAN data from the arm.
     Parses responses and emits position feedback to frontend.
     """
+    active_port = None
     while True:
         try:
             arm_serial = serial_ports["arm"]["port"]
+            if arm_serial is not active_port:
+                active_port = arm_serial
+                serial_ports["arm"]["wrist_motors"] = {}
 
             # Keep the read loop alive even when the arm is disconnected
             if arm_serial is None:
@@ -656,7 +673,8 @@ async def read_arm_can_loop(serial_ports, sio):
             if data:
                 parsed = parse_arm_data(data, serial_ports)
                 if isinstance(parsed, dict) and parsed.get("type") == "position":
-                    await sio.emit("armFeedback", parsed)
+                    for feedback in joint_feedback(parsed, serial_ports["arm"]["wrist_motors"]):
+                        await sio.emit("armFeedback", feedback)
 
             # time.sleep(0.01)
             await asyncio.sleep(0.01)
