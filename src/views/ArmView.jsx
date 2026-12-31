@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { flushSync } from "react-dom";
 import "react-resizable/css/styles.css";
 import { Typography, Box, Slider, Button } from "@mui/material";
 import FormControlLabel from "@mui/material/FormControlLabel";
@@ -69,7 +70,9 @@ export default function ArmView() {
   const armConnectedOne = connectedGamepads.arm;
   const gamepadMode = armConnectedOne != null;
 
-  const [txon, settxon] = useState(false);
+  const [txMode, setTxMode] = useState("manual");
+  const txon = txMode !== "manual";
+  const waitingForWrist = txMode === "waiting";
   const [txPulse, setTxPulse] = useState(false);
   const [recentlyChanged, setRecentlyChanged] = useState({});
   const [armFeedback, setArmFeedback] = useState({
@@ -145,10 +148,50 @@ export default function ArmView() {
   }, [armCommands, initializedDefaults, setArmCommands]);
 
   useEffect(() => {
-    if (controlsLocked && txon) {
-      settxon(false);
+    if (controlsLocked) {
+      setTxMode("manual");
     }
-  }, [controlsLocked, txon]);
+  }, [controlsLocked]);
+
+  useEffect(() => {
+    if (controlsLocked || !serverConnected || !waitingForWrist) return;
+
+    let wrist = {};
+    function receiveWrist(data) {
+      const { joint, approx } = data ?? {};
+      if (joint !== "pitch" && joint !== "roll") return;
+      const { min, max } = ARM_JOINT_META[joint];
+      if (!Number.isFinite(approx) || approx < min || approx > max) {
+        wrist = {};
+        return;
+      }
+
+      wrist[joint] = approx;
+      if (wrist.pitch == null || wrist.roll == null) return;
+
+      prevArmCommandsRef.current = { ...prevArmCommandsRef.current, ...wrist };
+      // Commit the new baseline before the next gamepad animation frame.
+      flushSync(() => {
+        setArmCommands((prev) => ({ ...prev, ...wrist }));
+        setTxMode("auto");
+      });
+    }
+
+    function requestWrist() {
+      if (robotsocket.connected) {
+        wrist = {};
+        robotsocket.emit("armReadPosition", { joint: "pitch" });
+      }
+    }
+
+    robotsocket.on("armFeedback", receiveWrist);
+    requestWrist();
+    const retry = setInterval(requestWrist, 3000);
+    return () => {
+      clearInterval(retry);
+      robotsocket.off("armFeedback", receiveWrist);
+    };
+  }, [controlsLocked, serverConnected, waitingForWrist, setArmCommands]);
 
   // Preserve current values when leaving gamepad mode instead of resetting defaults.
   useEffect(() => {
@@ -218,7 +261,7 @@ export default function ArmView() {
 
         if (valuesDiffer(current[joint], previous[joint], epsilon)) {
           if (joint === "pitch" || joint === "roll") {
-            if (wristSent) return;
+            if (waitingForWrist || wristSent) return;
             robotsocket.emit("armJointCommand", {
               joint,
               pitch: current.pitch,
@@ -251,7 +294,7 @@ export default function ArmView() {
     }, FrameRateConstant);
 
     return () => clearInterval(intervalId);
-  }, [controlsLocked, serverConnected, txon, pulseJoint, pulseTx]);
+  }, [controlsLocked, serverConnected, txon, waitingForWrist, pulseJoint, pulseTx]);
 
   // Listen for arm feedback from the robot.
   useEffect(() => {
@@ -473,7 +516,10 @@ export default function ArmView() {
                   step={1}
                   sx={{ width: "90%" }}
                   valueLabelDisplay="auto"
-                  disabled={controlsLocked}
+                  disabled={
+                    controlsLocked ||
+                    (waitingForWrist && (key === "pitch" || key === "roll"))
+                  }
                 />
               ) : (
                 <Box sx={{ width: "100%", py: 1 }}>
@@ -518,12 +564,18 @@ export default function ArmView() {
             control={
               <Switch
                 checked={txon}
-                onChange={(e) => settxon(e.target.checked)}
+                onChange={(e) => setTxMode(e.target.checked ? "waiting" : "manual")}
                 disabled={controlsLocked}
               />
             }
             label="AUTO TX"
           />
+
+          {waitingForWrist && (
+            <Typography role="status" variant="body2">
+              Waiting for wrist feedback
+            </Typography>
+          )}
 
           {!txon && (
             <Button

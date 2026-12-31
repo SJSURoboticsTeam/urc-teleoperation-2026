@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@mui/material";
 import GamepadDiv from "./GamepadManager";
 import SportsEsportsIcon from "@mui/icons-material/SportsEsports";
@@ -47,7 +47,7 @@ export default function GamepadPanel({openUp = false}) {
   const armAnimationIdRef = useRef(null);
   const armCommandsRef = useRef(armCommands);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     armCommandsRef.current = armCommands;
   }, [armCommands]);
 
@@ -286,6 +286,7 @@ export default function GamepadPanel({openUp = false}) {
     let lastTimeMs = null;
     let lastPublishMs = 0;
     let lastPublishedVal = { ...prevVal };
+    let lastObserved = currentArm;
 
     const publishPeriodMs = 33; // ~30Hz UI/state publish rate
 
@@ -306,6 +307,15 @@ export default function GamepadPanel({openUp = false}) {
         }
 
         return;
+      }
+
+      const commands = armCommandsRef.current;
+      if (commands !== lastObserved) {
+        lastObserved = commands;
+        if (commands !== lastPublishedVal) {
+          prevVal = { ...prevVal, pitch: commands.pitch, roll: commands.roll };
+          lastPublishedVal = commands;
+        }
       }
 
       const os = osRef.current;
