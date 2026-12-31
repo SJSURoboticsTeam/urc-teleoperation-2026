@@ -279,14 +279,14 @@ _wrist_lock = asyncio.Lock()
 
 async def send_wrist_joints(serial_ports, pitch, roll):
     """
-    Send both wrist motors atomically using differential decomposition
+    Send both differential wrist motor targets under one lock.
 
-    wrist is differential drive.
       WRIST_EF1 (0x124) = pitch + roll
       WRIST_EF2 (0x125) = -pitch + roll
 
-    Always send both motors together — sending only one will produce
-    unexpected combined motion since firmware applies values directly
+    Callers check Soft Stop before starting the pair. If it activates
+    during the first write, still attempt the second because the firmware
+    applies each target immediately and a partial update can move both axes.
     """
     ef1 = pitch + roll
     ef2 = -pitch + roll
