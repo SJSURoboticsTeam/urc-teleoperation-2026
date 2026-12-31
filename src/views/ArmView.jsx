@@ -457,6 +457,19 @@ export default function ArmView() {
           </Typography>
         )}
 
+        {waitingForWrist && (
+          <Typography
+            role="status"
+            variant="body2"
+            color={wristTimedOut ? "warning.main" : "inherit"}
+            sx={{ textAlign: "center", mb: 2 }}
+          >
+            {wristTimedOut
+              ? "Wrist feedback timed out. If it stays unavailable, reconnect the arm CAN adapter in Server → Peripheral Manager."
+              : "Waiting for wrist feedback"}
+          </Typography>
+        )}
+
         <Box
           sx={{
             display: "grid",
@@ -571,14 +584,6 @@ export default function ArmView() {
             }
             label="AUTO TX"
           />
-
-          {waitingForWrist && (
-            <Typography role="status" variant="body2" color={wristTimedOut ? "warning.main" : "inherit"}>
-              {wristTimedOut
-                ? "Wrist feedback timed out. If it stays unavailable, reconnect the arm CAN adapter in Server → Peripheral Manager."
-                : "Waiting for wrist feedback"}
-            </Typography>
-          )}
 
           {!txon && (
             <Button
