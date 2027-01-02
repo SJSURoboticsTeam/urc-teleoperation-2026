@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "@mui/material";
 import GamepadDiv from "./GamepadManager";
 import SportsEsportsIcon from "@mui/icons-material/SportsEsports";
 import { green, red } from "@mui/material/colors";
 import { useLocation } from "react-router-dom";
 
+import { useArmControl } from "../../contexts/ArmControlContext";
 import { useArmCommands } from "../../contexts/ArmCommandContext";
 import { useDriveCommands } from "../../contexts/DriveCommandContext";
 import { useConnectedGamepads } from "../../contexts/GamepadContext";
@@ -41,11 +42,12 @@ export default function GamepadPanel({openUp = false}) {
 
   // arm
   const [armCommands, setArmCommands] = useArmCommands();
+  const { controlsLocked: armControlsLocked } = useArmControl();
   const armConnectedOne = connectedGamepads.arm;
   const armAnimationIdRef = useRef(null);
   const armCommandsRef = useRef(armCommands);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     armCommandsRef.current = armCommands;
   }, [armCommands]);
 
@@ -248,7 +250,7 @@ export default function GamepadPanel({openUp = false}) {
 
     const differsEnough = (a, b, epsilon = 0.1) => Math.abs(a - b) > epsilon;
 
-    if (armConnectedOne == null) {
+    if (armControlsLocked || armConnectedOne == null) {
       return;
     }
 
@@ -284,6 +286,7 @@ export default function GamepadPanel({openUp = false}) {
     let lastTimeMs = null;
     let lastPublishMs = 0;
     let lastPublishedVal = { ...prevVal };
+    let lastObserved = currentArm;
 
     const publishPeriodMs = 33; // ~30Hz UI/state publish rate
 
@@ -304,6 +307,15 @@ export default function GamepadPanel({openUp = false}) {
         }
 
         return;
+      }
+
+      const commands = armCommandsRef.current;
+      if (commands !== lastObserved) {
+        lastObserved = commands;
+        if (commands !== lastPublishedVal) {
+          prevVal = { ...prevVal, pitch: commands.pitch, roll: commands.roll };
+          lastPublishedVal = commands;
+        }
       }
 
       const os = osRef.current;
@@ -434,7 +446,7 @@ export default function GamepadPanel({openUp = false}) {
         armAnimationIdRef.current = null;
       }
     };
-  }, [armConnectedOne, setArmCommands, setConnectedGamepads]);
+  }, [armConnectedOne, armControlsLocked, setArmCommands, setConnectedGamepads]);
 
   // Update connection status icon based on current view and gamepad connections
   const [info, setInfo] = useState("");

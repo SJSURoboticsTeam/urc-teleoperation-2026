@@ -13,6 +13,7 @@ import SplitView from "./SplitView";
 // PANE IMPORTS, ROUTES HAS MOVED TO MAIN.JSX
 
 // Context imports
+import ArmControlProvider from "../providers/ArmControlProvider";
 import ArmCommandProvider from "../providers/ArmCommandProvider";
 import DriveCommandProvider from "../providers/DriveCommandProvider";
 import DriveFeedbackProvider from "../providers/DriveFeedbackProvider";
@@ -104,60 +105,62 @@ function App() {
                           <VideoProvider>
                             <AutonomyModeProvider>
                               <SoftStopProvider>
-                                <ArmCommandProvider>
-                                  <GamepadProvider>
-                                    <DriveControlProvider>
-                                      <ScienceProvider>
-                                        <DriveCommandProvider>
-                                          <DriveFeedbackProvider>
-                                          <MastCommandProvider>
-                                            <CssBaseline />
+                                <ArmControlProvider>
+                                  <ArmCommandProvider>
+                                    <GamepadProvider>
+                                      <DriveControlProvider>
+                                        <ScienceProvider>
+                                          <DriveCommandProvider>
+                                            <DriveFeedbackProvider>
+                                              <MastCommandProvider>
+                                                <CssBaseline />
 
-                                            <TopAppBar
-                                              selectedElements={selectedElements}
-                                              setSelectedElements={setSelectedElements}
-                                              addSnackbarMessage={addSnackbarMessage}
-                                              showbottbar={showbottbar}
-                                              setshowbottbar={setshowbottbar}
-                                            />
+                                                <TopAppBar
+                                                  selectedElements={selectedElements}
+                                                  setSelectedElements={setSelectedElements}
+                                                  addSnackbarMessage={addSnackbarMessage}
+                                                  showbottbar={showbottbar}
+                                                  setshowbottbar={setshowbottbar}
+                                                />
 
-                                            <BottomAppBar
-                                              selectedElements={selectedElements}
-                                              setSelectedElements={setSelectedElements}
-                                              addSnackbarMessage={addSnackbarMessage}
-                                              showbottbar={showbottbar}
-                                              setshowbottbar={setshowbottbar}
-                                            />
+                                                <BottomAppBar
+                                                  selectedElements={selectedElements}
+                                                  setSelectedElements={setSelectedElements}
+                                                  addSnackbarMessage={addSnackbarMessage}
+                                                  showbottbar={showbottbar}
+                                                  setshowbottbar={setshowbottbar}
+                                                />
 
-                                            <Box
-                                              component="main"
-                                              sx={{
-                                                flexGrow: 1,
-                                                p: 2,
-                                                display: "flex",
-                                                flexDirection: "column",
-                                                overflow: "hidden",
-                                                minHeight: 0,
-                                                marginTop: "55px",
-                                                marginBottom: showbottbar
-                                                  ? "50px"
-                                                  : "0px",
-                                              }}
-                                            >
-                                              <SoftStopBanner />
-                                              <SplitView
-                                                selectedElements={selectedElements}
-                                              >
-                                                <Outlet />
-                                              </SplitView>
-                                            </Box>
-                                          </MastCommandProvider>
-                                          </DriveFeedbackProvider>
-                                        </DriveCommandProvider>
-                                      </ScienceProvider>
-                                    </DriveControlProvider>
-                                  </GamepadProvider>
-                                </ArmCommandProvider>
+                                                <Box
+                                                  component="main"
+                                                  sx={{
+                                                    flexGrow: 1,
+                                                    p: 2,
+                                                    display: "flex",
+                                                    flexDirection: "column",
+                                                    overflow: "hidden",
+                                                    minHeight: 0,
+                                                    marginTop: "55px",
+                                                    marginBottom: showbottbar
+                                                      ? "50px"
+                                                      : "0px",
+                                                  }}
+                                                >
+                                                  <SoftStopBanner />
+                                                  <SplitView
+                                                    selectedElements={selectedElements}
+                                                  >
+                                                    <Outlet />
+                                                  </SplitView>
+                                                </Box>
+                                              </MastCommandProvider>
+                                            </DriveFeedbackProvider>
+                                          </DriveCommandProvider>
+                                        </ScienceProvider>
+                                      </DriveControlProvider>
+                                    </GamepadProvider>
+                                  </ArmCommandProvider>
+                                </ArmControlProvider>
                               </SoftStopProvider>
                             </AutonomyModeProvider>
                           </VideoProvider>

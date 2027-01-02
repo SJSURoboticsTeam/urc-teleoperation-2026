@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { flushSync } from "react-dom";
 import "react-resizable/css/styles.css";
 import { Typography, Box, Slider, Button } from "@mui/material";
 import FormControlLabel from "@mui/material/FormControlLabel";
@@ -13,8 +14,7 @@ import { useConnectionStatus } from "../contexts/ConnectionContext";
 
 import { useArmCommands } from "../contexts/ArmCommandContext";
 import { useConnectedGamepads } from "../contexts/GamepadContext";
-import { useAutonomyMode } from "../contexts/AutonomyModeContext";
-import { useSoftStop } from "../contexts/SoftStopContext";
+import { useArmControl } from "../contexts/ArmControlContext";
 import { usePeripherals } from "../contexts/PeripheralContext";
 
 import {
@@ -33,6 +33,14 @@ function valuesDiffer(a, b, epsilon = 0.01) {
   return Math.abs((a ?? 0) - (b ?? 0)) > epsilon;
 }
 
+function validWristPosition(position) {
+  return ["pitch", "roll"].every((joint) => {
+    const value = position?.[joint];
+    const { min, max } = ARM_JOINT_META[joint];
+    return Number.isFinite(value) && value >= min && value <= max;
+  });
+}
+
 // View for arm controls.
 // Handles manual sliders, gamepad-driven display, feedback, TX status,
 // and autonomy lockout.
@@ -45,14 +53,35 @@ export default function ArmView() {
   // Use centralized connection state to control arm commands.
   const { robotConnected: serverConnected } = useConnectionStatus();
 
-  const { autonomyEnabled } = useAutonomyMode();
-  const { softStopActive } = useSoftStop();
+  const {
+    connected,
+    synced,
+    syncError,
+    hasControl,
+    controlledByOther,
+    controlsLocked,
+    canRequestControl,
+    paused,
+    offlineMode,
+    pending,
+    requestControl,
+    releaseControl,
+  } = useArmControl();
+
+  let controlStatus = "Arm control available";
+  if (!connected) controlStatus = "Rover disconnected";
+  else if (!synced) controlStatus = syncError || "Syncing arm control…";
+  else if (hasControl) controlStatus = "You have arm control";
+  else if (controlledByOther) controlStatus = "Another station has arm control";
+  else if (!canRequestControl) controlStatus = "Arm control unavailable during autonomy";
 
   const armConnectedOne = connectedGamepads.arm;
   const gamepadMode = armConnectedOne != null;
-  const controlsLocked = autonomyEnabled || softStopActive;
 
-  const [txon, settxon] = useState(false);
+  const [txMode, setTxMode] = useState("manual");
+  const txon = txMode !== "manual";
+  const wristTimedOut = txMode === "timeout";
+  const waitingForWrist = txMode === "waiting" || wristTimedOut;
   const [txPulse, setTxPulse] = useState(false);
   const [recentlyChanged, setRecentlyChanged] = useState({});
   const [armFeedback, setArmFeedback] = useState({
@@ -127,12 +156,43 @@ export default function ArmView() {
     }
   }, [armCommands, initializedDefaults, setArmCommands]);
 
-  // If autonomy starts, immediately stop auto-transmission.
   useEffect(() => {
-    if (controlsLocked && txon) {
-      settxon(false);
+    if (controlsLocked) {
+      setTxMode("manual");
     }
-  }, [controlsLocked, txon]);
+  }, [controlsLocked]);
+
+  useEffect(() => {
+    if (controlsLocked || !serverConnected || !waitingForWrist) return;
+
+    const sid = robotsocket.id;
+    let latestRequest = 0;
+    function requestWrist() {
+      if (!robotsocket.connected || robotsocket.id !== sid) return;
+      const request = ++latestRequest;
+      robotsocket.timeout(3000).emit("armReadWrist", (error, position) => {
+        if (error || request !== latestRequest || robotsocket.id !== sid) return;
+        if (!validWristPosition(position)) {
+          setTxMode(position === "TIMEOUT" ? "timeout" : "waiting");
+          return;
+        }
+
+        const { pitch, roll } = position;
+        prevArmCommandsRef.current = { ...prevArmCommandsRef.current, pitch, roll };
+        flushSync(() => {
+          setArmCommands((prev) => ({ ...prev, pitch, roll }));
+          setTxMode("auto");
+        });
+      });
+    }
+
+    requestWrist();
+    const retry = setInterval(requestWrist, 3000);
+    return () => {
+      latestRequest += 1;
+      clearInterval(retry);
+    };
+  }, [controlsLocked, serverConnected, waitingForWrist, setArmCommands]);
 
   // Preserve current values when leaving gamepad mode instead of resetting defaults.
   useEffect(() => {
@@ -186,23 +246,32 @@ export default function ArmView() {
 
   // AUTO TX:
   // Emit only joints whose values changed meaningfully since the last interval.
-  // Disabled whenever autonomy is active.
   useEffect(() => {
     if (controlsLocked || !serverConnected || !txon) return;
 
     const intervalId = setInterval(() => {
+      if (!robotsocket.connected) return;
+
       const current = armCommandsRef.current;
       const previous = prevArmCommandsRef.current;
       let sentAny = false;
+      let wristSent = false;
 
       ARM_JOINT_KEYS.forEach((joint) => {
         const epsilon = ARM_CHANGE_EPSILON[joint] ?? 0.1;
 
         if (valuesDiffer(current[joint], previous[joint], epsilon)) {
-          robotsocket.emit("armJointCommand", {
-            joint,
-            value: current[joint],
-          });
+          if (joint === "pitch" || joint === "roll") {
+            if (waitingForWrist || wristSent) return;
+            robotsocket.emit("armJointCommand", {
+              joint,
+              pitch: current.pitch,
+              roll: current.roll,
+            });
+            wristSent = true;
+          } else {
+            robotsocket.emit("armJointCommand", { joint, value: current[joint] });
+          }
 
           emitCounterRef.current.joint += 1;
           pulseJoint(joint);
@@ -226,7 +295,7 @@ export default function ArmView() {
     }, FrameRateConstant);
 
     return () => clearInterval(intervalId);
-  }, [controlsLocked, serverConnected, txon, pulseJoint, pulseTx]);
+  }, [controlsLocked, serverConnected, txon, waitingForWrist, pulseJoint, pulseTx]);
 
   // Listen for arm feedback from the robot.
   useEffect(() => {
@@ -266,7 +335,7 @@ export default function ArmView() {
 
   // Manual TX sends the full arm state in one payload.
   const handleManualUpdate = () => {
-    if (controlsLocked || !serverConnected) return;
+    if (controlsLocked || !serverConnected || !robotsocket.connected) return;
 
     robotsocket.emit("armCommands", safeArmCommands);
 
@@ -337,6 +406,32 @@ export default function ArmView() {
           Arm · {controlModeLabel} · {sendModeLabel}
         </Typography>
 
+        {!offlineMode && (
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 2,
+              mb: 2,
+            }}
+          >
+            <Typography role="status" variant="body2">
+              {controlStatus}
+            </Typography>
+            <Button
+              variant="contained"
+              color={hasControl ? "secondary" : "primary"}
+              loading={pending === (hasControl ? "release" : "request")}
+              disabled={Boolean(pending) || (hasControl ? !connected : !canRequestControl)}
+              onClick={hasControl ? releaseControl : requestControl}
+            >
+              {hasControl ? "Release arm control" : "Take arm control"}
+            </Button>
+          </Box>
+        )}
+
         {(servercanState.arm.state == "idle"&& !controlsLocked) && (
           <Typography
             sx={{
@@ -349,7 +444,7 @@ export default function ArmView() {
           </Typography>
         )}
 
-        {controlsLocked && (
+        {paused && (
           <Typography
             sx={{
               textAlign: "center",
@@ -359,6 +454,19 @@ export default function ArmView() {
             color="error"
           >
             Arm controls are disabled while autonomy or Soft Stop is active.
+          </Typography>
+        )}
+
+        {waitingForWrist && (
+          <Typography
+            role="status"
+            variant="body2"
+            color={wristTimedOut ? "warning.main" : "inherit"}
+            sx={{ textAlign: "center", mb: 2 }}
+          >
+            {wristTimedOut
+              ? "Wrist feedback timed out. If it stays unavailable, reconnect the arm CAN adapter in Server → Peripheral Manager."
+              : "Waiting for wrist feedback"}
           </Typography>
         )}
 
@@ -422,7 +530,10 @@ export default function ArmView() {
                   step={1}
                   sx={{ width: "90%" }}
                   valueLabelDisplay="auto"
-                  disabled={controlsLocked}
+                  disabled={
+                    controlsLocked ||
+                    (waitingForWrist && (key === "pitch" || key === "roll"))
+                  }
                 />
               ) : (
                 <Box sx={{ width: "100%", py: 1 }}>
@@ -467,7 +578,7 @@ export default function ArmView() {
             control={
               <Switch
                 checked={txon}
-                onChange={(e) => settxon(e.target.checked)}
+                onChange={(e) => setTxMode(e.target.checked ? "waiting" : "manual")}
                 disabled={controlsLocked}
               />
             }

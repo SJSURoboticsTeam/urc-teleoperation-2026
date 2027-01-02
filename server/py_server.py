@@ -35,6 +35,7 @@ from arm import dump_session_log
 from shutdown import register_shutdown_commands
 from rtk import register_rtk_events
 from serial_console import SerialConsole, register_serial_console_events
+from arm_control import register_arm_control_events, release_arm_control, revoke_arm_control
 from drive_control import register_drive_control_events, release_drive_control, revoke_drive_control
 from battery import send_fake_battery_data, get_battery_data
 from soft_stop import is_soft_stopped, set_soft_stop
@@ -251,6 +252,8 @@ async def connectRoverPeripheral(sid, line, id):
                 port = await asyncio.to_thread(UartDriveSerial, id)
             elif line == "gps":
                 port = await asyncio.to_thread(ZEDF9P, id, 57600)
+            elif line == "arm":
+                port = await asyncio.to_thread(CanSerial, id, write_timeout=1)
             else:
                 port = await asyncio.to_thread(CanSerial, id)
 
@@ -368,6 +371,7 @@ if USE_UART_DRIVE:
 else:
     register_can_drive_events(sio, serial_ports, drive_command_lock, drive_state)
 register_arm_events(sio, serial_ports)
+register_arm_control_events(sio)
 register_camera_pt_events(sio,serial_ports)
 register_shutdown_commands(sio)
 register_rtk_events(sio, serial_ports, offline)
@@ -376,6 +380,7 @@ register_drive_control_events(sio, stop_drive_motors_for_handover)
 register_rover_mode_events(
     sio,
     lambda: revoke_drive_control(sio, stop_drive_motors_for_handover),
+    lambda: revoke_arm_control(sio),
     stop_drive_motors_for_handover,
 )
 # in offline mode the mock also sends the simulated position as gpsData for the map
@@ -555,12 +560,16 @@ async def disconnect(sid):
     if metrics.numClients == 0:
         await rover_mode.stop_autonomy(sio, "Autonomy stopped: no clients connected")
 
-    await release_drive_control(sio, stop_drive_motors_for_handover, sid)
+    arm_handover = asyncio.create_task(release_arm_control(sio, sid))
+    try:
+        await release_drive_control(sio, stop_drive_motors_for_handover, sid)
 
-    # rechecked: a client may have reconnected while release_drive_control waited
-    if metrics.numClients == 0:
-        print("No clients, stopping motors now.")
-        await stop_drive_motors()
+        # A client may have reconnected while release_drive_control waited.
+        if metrics.numClients == 0:
+            print("No clients, stopping motors now.")
+            await stop_drive_motors()
+    finally:
+        await arm_handover
 
 config = uvicorn.Config(
     app,
