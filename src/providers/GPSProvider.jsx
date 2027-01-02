@@ -45,6 +45,7 @@ export const GPSProvider = ({ children }) => {
         // instead of the placeholder above
         hasFix: false,
         accuracy_m: null,
+        fix_quality: null,
     });
 
     const [baseCoordinates, setBaseCoordinates] = useState({
@@ -87,6 +88,7 @@ export const GPSProvider = ({ children }) => {
                 receive: true,
                 hasFix: true,
                 accuracy_m: data.accuracy_m ?? null,
+                fix_quality: data.fix_quality ?? null,
             });
 
             if (recordingRef.current) {
